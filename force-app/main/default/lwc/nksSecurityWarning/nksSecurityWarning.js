@@ -1,5 +1,5 @@
 import { LightningElement, api, wire } from 'lwc';
-import getSecurityWarning from '@salesforce/apex/nksGetSecurityWarning.getSecurityWarning';
+import getSecurityWarning from '@salesforce/apex/NKS_SecurityWarning.getSecurityWarning';
 
 export default class NksSecurityWarning extends LightningElement {
     @api recordId;

@@ -1,4 +1,4 @@
-public with sharing class nksGetSecurityWarning {
+public with sharing class NKS_SecurityWarning {
 
     @AuraEnabled(cacheable=true)
     public static String getSecurityWarning(Id recordId, String relationshipField, String objectApiName) {
@@ -22,6 +22,9 @@ public with sharing class nksGetSecurityWarning {
 
     /**
      * @description recursive method for collecting the value of a field on a sObject
+     * @param obj The sObject to retrieve the field value from
+     * @param fieldName The API name of the field, can be nested using dot notation
+     * @return The value of the field, or null if not found
      */
     private static Object getFieldValue(SObject obj, String fieldName) {
         List<String> fieldNameList = fieldName.split('\\.');
