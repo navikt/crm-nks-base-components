@@ -1,10 +1,10 @@
 public with sharing class nksGetSecurityWarning {
 
     @AuraEnabled(cacheable=true)
-    public static Boolean getSecurityWarning(Id recordId, String relationshipField, String objectApiName) {
-        List<Security_Warning__Mdt> secWarnings = [Select Id, Account__c from Security_Warning__Mdt];
+    public static String getSecurityWarning(Id recordId, String relationshipField, String objectApiName) {
+        List<Security_Warning__Mdt> secWarnings = [Select Id, Account__c, Warning_text__c from Security_Warning__Mdt];
         if(secWarnings.isEmpty())
-            return false;
+            return null;
         
         Id personId = null;
         String queryString = 'SELECT ' + relationshipField + ' FROM ' + objectApiName + ' WHERE Id = :recordId LIMIT 1';
@@ -14,10 +14,10 @@ public with sharing class nksGetSecurityWarning {
         }
         for(Security_Warning__Mdt secWarning : secWarnings) {
             if(secWarning.Account__c == personId) {
-                return true;
+                return secWarning.Warning_text__c;
             }
         }
-        return false;
+        return null;
     }
 
     /**

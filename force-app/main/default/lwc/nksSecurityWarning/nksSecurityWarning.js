@@ -8,6 +8,7 @@ export default class NksSecurityWarning extends LightningElement {
 
     isExpanded = false;
     showWarning = false;
+    warningText = '';
 
     renderedCallback() {
         this.template.host.classList.toggle('is-hidden', !this.showWarning);
@@ -30,8 +31,12 @@ export default class NksSecurityWarning extends LightningElement {
         objectApiName: '$objectApiName'
     })
     handleSecurityWarning({ data }) {
-        if (data !== undefined && data) {
-            this.showWarning = data;
+        if (data !== undefined) {
+            this.showWarning = true;
+            this.warningText = data;
+        } else {
+            this.showWarning = false;
+            this.warningText = '';
         }
     }
 }
