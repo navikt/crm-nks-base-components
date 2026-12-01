@@ -31,7 +31,7 @@ export default class NksSecurityWarning extends LightningElement {
         objectApiName: '$objectApiName'
     })
     handleSecurityWarning({ data }) {
-        if (data !== undefined) {
+        if (data != null) {
             this.showWarning = true;
             this.warningText = data;
         } else {
