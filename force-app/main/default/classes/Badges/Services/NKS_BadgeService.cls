@@ -13,7 +13,7 @@ public with sharing class NKS_BadgeService {
     public static void loadPerson(Id personId, NKS_PersonBadgeResult result) {
         requireType(personId, Person__c.SObjectType);
         String optionalField = 'HOT_DegreeOfHearingAndVisualImpairment__c';
-        Boolean hasImpairment = Person__c.SObjectType.getDescribe().fields.getMap().containsKey(optionalField);
+        Boolean hasImpairment = Person__c.SObjectType.getDescribe().fields.getMap().containsKey(optionalField) && Person__c.SObjectType.getDescribe().fields.getMap().get(optionalField).getDescribe().isAccessible();
         String query =
             'SELECT Id, INT_IsDeceased__c, INT_DateOfDeath__c, ' +
             'INT_GuardianshipOrFuturePowerOfAttorney__c, INT_SpokenLanguageIntepreter__c, ' +
