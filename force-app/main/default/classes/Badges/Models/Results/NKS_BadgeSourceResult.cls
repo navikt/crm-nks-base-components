@@ -6,6 +6,6 @@ public virtual class NKS_BadgeSourceResult {
         LoggerUtility logger = new LoggerUtility('PersonBadges');
         logger.exception(error, CRM_ApplicationDomain.Domain.NKS);
         logger.publish();
-        errors.add(operation);
+        errors.add(operation + ': ' + error.getMessage());
     }
 }

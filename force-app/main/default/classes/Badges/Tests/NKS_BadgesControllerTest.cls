@@ -60,6 +60,22 @@ private class NKS_BadgesControllerTest {
     }
 
     @IsTest
+    static void reportedErrorsIncludeOperationAndExceptionMessage() {
+        NKS_BadgeSourceResult result = new NKS_BadgeSourceResult();
+        Test.startTest();
+        result.reportError('First operation failed', new IllegalArgumentException('Invalid source data'));
+        result.reportError('Second operation failed', new CalloutException('Service unavailable'));
+        Test.stopTest();
+        Assert.areEqual(
+            new List<String>{
+                'First operation failed: Invalid source data',
+                'Second operation failed: Service unavailable'
+            },
+            result.errors
+        );
+    }
+
+    @IsTest
     static void absentInputs() {
         Test.startTest();
         Assert.isFalse(NKS_BadgesController.getPersonBadges(null).isNavEmployee);
