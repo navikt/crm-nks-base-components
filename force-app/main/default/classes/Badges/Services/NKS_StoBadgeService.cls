@@ -32,22 +32,25 @@ public with sharing class NKS_StoBadgeService {
     }
 
     private static List<Id> findEligiblePendingCaseIds(Id accountId) {
+        List<PendingServiceRouting> pendingRoutings = selector.findPendingRoutings(accountId);
+        if (pendingRoutings.isEmpty()) {
+            return new List<Id>();
+        }
+        Set<Id> pendingRoutingIds = new Map<Id, PendingServiceRouting>(pendingRoutings).keySet();
         Set<String> confidentialitySkillNames = new Set<String>{ 'Fortrolig_addresse', 'Skjermede_personer' };
         Set<String> originSkillNames = new Set<String>{ 'BTO', 'STO' };
+        Set<String> specialSkillNames = new Set<String>(confidentialitySkillNames);
+        specialSkillNames.addAll(originSkillNames);
         Set<String> themeSkillNames = new Set<String>();
         for (Schema.PicklistEntry entry : Case.STO_Category__c.getDescribe().getPicklistValues()) {
             themeSkillNames.add(entry.getLabel() == 'Ufør' ? 'Ufoeretrygd' : entry.getLabel());
         }
         Set<String> allSkillNames = new Set<String>(themeSkillNames);
-        allSkillNames.addAll(confidentialitySkillNames);
-        allSkillNames.addAll(originSkillNames);
+        allSkillNames.addAll(specialSkillNames);
         Set<Id> userThemeSkillIds = new Set<Id>();
         Set<Id> userSpecialSkillIds = new Set<Id>();
         for (ServiceResourceSkill resourceSkill : selector.findCurrentUserSkills(allSkillNames)) {
-            if (
-                confidentialitySkillNames.contains(resourceSkill.Skill.DeveloperName) ||
-                originSkillNames.contains(resourceSkill.Skill.DeveloperName)
-            ) {
+            if (specialSkillNames.contains(resourceSkill.Skill.DeveloperName)) {
                 userSpecialSkillIds.add(resourceSkill.SkillId);
             } else {
                 userThemeSkillIds.add(resourceSkill.SkillId);
@@ -56,33 +59,24 @@ public with sharing class NKS_StoBadgeService {
         if (userThemeSkillIds.isEmpty()) {
             return new List<Id>();
         }
-        Set<String> specialSkillNames = new Set<String>(confidentialitySkillNames);
-        specialSkillNames.addAll(originSkillNames);
-        Set<Id> specialSkillIds = new Set<Id>();
-        for (Skill skill : selector.findSpecialSkills(specialSkillNames)) {
-            specialSkillIds.add(skill.Id);
-        }
         Set<Id> themeMatchedRoutingIds = new Set<Id>();
         Set<Id> routingIdsMissingSpecialSkills = new Set<Id>();
-        Set<Id> relevantSkillIds = new Set<Id>(userThemeSkillIds);
-        relevantSkillIds.addAll(specialSkillIds);
-        for (SkillRequirement requirement : selector.findSkillRequirements(relevantSkillIds)) {
+        for (SkillRequirement requirement : selector.findSkillRequirements(pendingRoutingIds)) {
             if (userThemeSkillIds.contains(requirement.SkillId)) {
                 themeMatchedRoutingIds.add(requirement.RelatedRecordId);
             }
-            if (specialSkillIds.contains(requirement.SkillId) && !userSpecialSkillIds.contains(requirement.SkillId)) {
+            if (
+                specialSkillNames.contains(requirement.Skill.DeveloperName) &&
+                !userSpecialSkillIds.contains(requirement.SkillId)
+            ) {
                 routingIdsMissingSpecialSkills.add(requirement.RelatedRecordId);
             }
         }
         List<Id> eligibleCaseIds = new List<Id>();
-        for (
-            PendingServiceRouting routing : selector.findEligiblePendingRoutings(
-                accountId,
-                themeMatchedRoutingIds,
-                routingIdsMissingSpecialSkills
-            )
-        ) {
-            eligibleCaseIds.add(routing.WorkItemId);
+        for (PendingServiceRouting routing : pendingRoutings) {
+            if (themeMatchedRoutingIds.contains(routing.Id) && !routingIdsMissingSpecialSkills.contains(routing.Id)) {
+                eligibleCaseIds.add(routing.WorkItemId);
+            }
         }
         return eligibleCaseIds;
     }
@@ -123,26 +117,21 @@ public with sharing class NKS_StoBadgeService {
             ];
         }
 
-        public virtual List<Skill> findSpecialSkills(Set<String> skillDeveloperNames) {
-            return [SELECT Id FROM Skill WHERE DeveloperName IN :skillDeveloperNames WITH USER_MODE];
-        }
-
-        public virtual List<SkillRequirement> findSkillRequirements(Set<Id> skillIds) {
-            return [SELECT RelatedRecordId, SkillId FROM SkillRequirement WHERE SkillId IN :skillIds WITH USER_MODE];
-        }
-
-        public virtual List<PendingServiceRouting> findEligiblePendingRoutings(
-            Id accountId,
-            Set<Id> themeMatchedRoutingIds,
-            Set<Id> routingIdsMissingSpecialSkills
-        ) {
+        public virtual List<SkillRequirement> findSkillRequirements(Set<Id> pendingRoutingIds) {
             return [
-                SELECT WorkItemId
+                SELECT RelatedRecordId, SkillId, Skill.DeveloperName
+                FROM SkillRequirement
+                WHERE RelatedRecordId IN :pendingRoutingIds
+                WITH USER_MODE
+            ];
+        }
+
+        public virtual List<PendingServiceRouting> findPendingRoutings(Id accountId) {
+            return [
+                SELECT Id, WorkItemId
                 FROM PendingServiceRouting
                 WHERE
                     WorkItem.AccountId = :accountId
-                    AND Id IN :themeMatchedRoutingIds
-                    AND Id NOT IN :routingIdsMissingSpecialSkills
                     AND ServiceChannel.DeveloperName = 'Skriv_til_oss'
                     AND IsReadyForRouting = TRUE
                     AND IsPushed = FALSE

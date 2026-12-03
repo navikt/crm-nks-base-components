@@ -215,9 +215,7 @@ private class NKS_BadgesControllerTest {
         System.runAs(restricted) {
             NKS_PersonBadgeResult personResult = NKS_BadgesController.getPersonBadges(personId);
             NKS_FullmaktBadgeResult fullmaktResult = NKS_BadgesController.getFullmaktBadges(personId);
-            NKS_ArbeidssoekerBadgeResult jobResult = NKS_BadgesController.getArbeidssoekerBadges(
-                '12345678901'
-            );
+            NKS_ArbeidssoekerBadgeResult jobResult = NKS_BadgesController.getArbeidssoekerBadges('12345678901');
             Assert.isTrue(personResult.securityMeasures.isEmpty());
             Assert.isNull(personResult.death);
             Assert.isTrue(fullmaktResult.current.isEmpty());
@@ -392,7 +390,7 @@ private class NKS_BadgesControllerTest {
             STO_Category__c = 'Arbeid'
         );
         insert thread;
-        NKS_StoBadgeService.selector = new RoutingMock(record.Id, false);
+        NKS_StoBadgeService.selector = new RoutingMock(record.Id, record.AccountId, false);
         Test.startTest();
         NKS_CaseBadgeResult result = NKS_BadgesController.getCaseBadges(record.Id);
         Test.stopTest();
@@ -407,7 +405,43 @@ private class NKS_BadgesControllerTest {
             new Case(AccountId = person().CRM_Account__c, STO_Category__c = 'Arbeid', Status = 'New'),
             true
         );
-        NKS_StoBadgeService.selector = new RoutingMock(record.Id, true);
+        insert new Thread__c(CRM_Account__c = record.AccountId, CRM_Case__c = record.Id, STO_Category__c = 'Arbeid');
+        NKS_StoBadgeService.selector = new RoutingMock(record.Id, record.AccountId, true);
+        Test.startTest();
+        NKS_CaseBadgeResult result = NKS_BadgesController.getCaseBadges(record.Id);
+        Test.stopTest();
+        Assert.isTrue(result.errors.isEmpty(), JSON.serialize(result));
+        Assert.isTrue(result.openStoQueues.isEmpty());
+    }
+
+    @IsTest
+    static void noPendingRoutingSkipsSkillLookup() {
+        Case record = (Case) UTIL_TestDataFactory.createRecord(
+            new Case(AccountId = person().CRM_Account__c, STO_Category__c = 'Arbeid', Status = 'New'),
+            true
+        );
+        RoutingMock routing = new RoutingMock(record.Id, record.AccountId, false);
+        routing.hasPendingWork = false;
+        NKS_StoBadgeService.selector = routing;
+        Test.startTest();
+        NKS_CaseBadgeResult result = NKS_BadgesController.getCaseBadges(record.Id);
+        Integer queryCount = Limits.getQueries();
+        Test.stopTest();
+        Assert.isTrue(result.errors.isEmpty(), JSON.serialize(result));
+        Assert.isTrue(result.openStoQueues.isEmpty());
+        Assert.areEqual(1, queryCount);
+    }
+
+    @IsTest
+    static void missingThemeSkillExcludesRouting() {
+        Case record = (Case) UTIL_TestDataFactory.createRecord(
+            new Case(AccountId = person().CRM_Account__c, STO_Category__c = 'Familie', Status = 'New'),
+            true
+        );
+        insert new Thread__c(CRM_Account__c = record.AccountId, CRM_Case__c = record.Id, STO_Category__c = 'Familie');
+        RoutingMock routing = new RoutingMock(record.Id, record.AccountId, false);
+        routing.hasMatchingTheme = false;
+        NKS_StoBadgeService.selector = routing;
         Test.startTest();
         NKS_CaseBadgeResult result = NKS_BadgesController.getCaseBadges(record.Id);
         Test.stopTest();
@@ -417,19 +451,25 @@ private class NKS_BadgesControllerTest {
 
     private class RoutingMock extends NKS_StoBadgeService.RoutingSelector {
         private Id caseId;
+        private Id accountId;
         private Boolean exclude;
+        private Boolean hasPendingWork = true;
+        private Boolean hasMatchingTheme = true;
         private Id themeId = Id.valueOf(Skill.SObjectType.getDescribe().getKeyPrefix() + '000000000001');
         private Id specialId = Id.valueOf(Skill.SObjectType.getDescribe().getKeyPrefix() + '000000000002');
+        private Id otherThemeId = Id.valueOf(Skill.SObjectType.getDescribe().getKeyPrefix() + '000000000003');
         private Id routingId = Id.valueOf(
             PendingServiceRouting.SObjectType.getDescribe().getKeyPrefix() + '000000000001'
         );
 
-        RoutingMock(Id caseId, Boolean exclude) {
+        RoutingMock(Id caseId, Id accountId, Boolean exclude) {
             this.caseId = caseId;
+            this.accountId = accountId;
             this.exclude = exclude;
         }
 
         public override List<ServiceResourceSkill> findCurrentUserSkills(Set<String> skillDeveloperNames) {
+            Assert.isTrue(hasPendingWork, 'Skills should not be queried when there is no pending work');
             List<ServiceResourceSkill> skills = new List<ServiceResourceSkill>{
                 new ServiceResourceSkill(SkillId = themeId, Skill = new Skill(DeveloperName = 'Arbeid'))
             };
@@ -439,29 +479,27 @@ private class NKS_BadgesControllerTest {
             return skills;
         }
 
-        public override List<Skill> findSpecialSkills(Set<String> skillDeveloperNames) {
-            return new List<Skill>{ new Skill(Id = specialId) };
-        }
-
-        public override List<SkillRequirement> findSkillRequirements(Set<Id> skillIds) {
-            Assert.isTrue(skillIds.contains(themeId));
-            Assert.isTrue(skillIds.contains(specialId));
+        public override List<SkillRequirement> findSkillRequirements(Set<Id> pendingRoutingIds) {
+            Assert.areEqual(new Set<Id>{ routingId }, pendingRoutingIds);
             return new List<SkillRequirement>{
-                new SkillRequirement(SkillId = themeId, RelatedRecordId = routingId),
-                new SkillRequirement(SkillId = specialId, RelatedRecordId = routingId)
+                new SkillRequirement(
+                    SkillId = hasMatchingTheme ? themeId : otherThemeId,
+                    Skill = new Skill(DeveloperName = hasMatchingTheme ? 'Arbeid' : 'Familie'),
+                    RelatedRecordId = routingId
+                ),
+                new SkillRequirement(
+                    SkillId = specialId,
+                    Skill = new Skill(DeveloperName = 'STO'),
+                    RelatedRecordId = routingId
+                )
             };
         }
 
-        public override List<PendingServiceRouting> findEligiblePendingRoutings(
-            Id accountId,
-            Set<Id> themeMatchedRoutingIds,
-            Set<Id> routingIdsMissingSpecialSkills
-        ) {
-            Assert.isTrue(themeMatchedRoutingIds.contains(routingId));
-            Assert.areEqual(exclude, routingIdsMissingSpecialSkills.contains(routingId));
-            return exclude
-                ? new List<PendingServiceRouting>()
-                : new List<PendingServiceRouting>{ new PendingServiceRouting(WorkItemId = caseId) };
+        public override List<PendingServiceRouting> findPendingRoutings(Id accountId) {
+            Assert.areEqual(this.accountId, accountId);
+            return hasPendingWork
+                ? new List<PendingServiceRouting>{ new PendingServiceRouting(Id = routingId, WorkItemId = caseId) }
+                : new List<PendingServiceRouting>();
         }
     }
 
