@@ -5,7 +5,7 @@
             <p><strong>Sikkerhetstiltak</strong></p>
             <div class="flexWithGap">
                 <template for:each={badgeData} for:item="securityMeasures">
-                    <div key={securityMeasures}>
+                    <div key={securityMeasures.id}>
                         <h4>{securityMeasures.SecurityMeasure} - Gyldig</h4>
                         <p>
                             <lightning-formatted-date-time

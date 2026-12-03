@@ -5,7 +5,7 @@
             <p><Strong>Historiske fullmakter</Strong></p>
             <div class="flexWithGap">
                 <template for:each={badgeData} for:item="fullmakt">
-                    <div key={fullmakt}>
+                    <div key={fullmakt.id}>
                         <p><Strong>Periode:</Strong> {fullmakt.periode}</p>
                         <p><Strong>Navn:</Strong> {fullmakt.fullmektigsNavn}</p>
                         <p><Strong>Status:</Strong> {fullmakt.status}</p>

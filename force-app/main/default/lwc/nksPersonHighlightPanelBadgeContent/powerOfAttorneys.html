@@ -5,7 +5,7 @@
             <p><strong>Fullmakt</strong></p>
             <div class="flexWithGap">
                 <template for:each={badgeData} for:item="powerOfAttorney">
-                    <div key={powerOfAttorney}>
+                    <div key={powerOfAttorney.id}>
                         <p>
                             {powerOfAttorney.motpartsRolle}: {powerOfAttorney.motpartsNavn}
                             {powerOfAttorney.motpartsPersonident}
