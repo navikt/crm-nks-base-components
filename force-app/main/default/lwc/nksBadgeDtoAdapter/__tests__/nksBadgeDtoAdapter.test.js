@@ -119,28 +119,29 @@ describe('adaptBadgeResult', () => {
         expect(result.errors).toBe(errors);
     });
 
-    it('passes current and historical Fullmakt content through without reconstructing it', () => {
-        const current = Object.freeze([
+    it('passes active and historical Fullmakt content through without reconstructing it', () => {
+        const active = Object.freeze([
             {
                 id: '0',
-                motpartsRolle: 'Fullmektig',
-                motpartsPersonident: '12345678901',
-                motpartsNavn: 'Name: with punctuation',
+                fullmektig: '12345678901',
+                navn: 'Name: with punctuation',
+                fullmektigLabel: 'Name: with punctuation - 12345678901',
                 gyldigFraOgMed: '2026-09-29',
                 gyldigTilOgMed: null,
-                formattedOmraadeListByThemeGroup: [{ themeGroup: 'Arbeid: aktivitet', temaString: 'Aa-registeret' }]
+                periode: '29.09.2026- Tidsubegrenset',
+                omraader: [{ themeGroup: 'Arbeid: aktivitet', temaString: 'Aa-registeret' }]
             }
         ]);
         const history = Object.freeze([
             {
                 id: '0',
-                fullmektigsNavn: 'Fullmektig',
+                fullmektigLabel: 'Fullmektig - 12345678901',
                 periode: '2020-2021',
                 status: 'Avsluttet',
-                formattedOmraadeListByThemeGroup: []
+                omraader: []
             }
         ]);
-        const result = adaptBadgeResult('fullmakt', Object.freeze({ current, history, errors: [] }));
+        const result = adaptBadgeResult('fullmakt', Object.freeze({ active, history, errors: [] }));
 
         expect(result.badges.map(({ name, label, badgeContentType }) => ({ name, label, badgeContentType }))).toEqual([
             { name: 'powerOfAttorney', label: 'Fullmakt', badgeContentType: 'PowerOfAttorney' },
@@ -150,15 +151,15 @@ describe('adaptBadgeResult', () => {
                 badgeContentType: 'HistoricalPowerOfAttorney'
             }
         ]);
-        expect(result.badges[0].badgeContent).toBe(current);
+        expect(result.badges[0].badgeContent).toBe(active);
         expect(result.badges[1].badgeContent).toBe(history);
     });
 
-    it.each(['current', 'history'])('preserves the available Fullmakt %s when the other API fails', (property) => {
+    it.each(['active', 'history'])('preserves available Fullmakt %s alongside reported errors', (property) => {
         const errors = ['Fullmakt source failed'];
-        const result = adaptBadgeResult('fullmakt', { current: [], history: [], [property]: [{ id: '0' }], errors });
+        const result = adaptBadgeResult('fullmakt', { active: [], history: [], [property]: [{ id: '0' }], errors });
         expect(result.badges).toHaveLength(1);
-        expect(result.badges[0].name).toBe(property === 'current' ? 'powerOfAttorney' : 'historicalGuardianship');
+        expect(result.badges[0].name).toBe(property === 'active' ? 'powerOfAttorney' : 'historicalGuardianship');
         expect(result.errors).toBe(errors);
     });
 
@@ -250,7 +251,7 @@ describe('adaptBadgeResult', () => {
 
     it.each([
         ['person', personResult()],
-        ['fullmakt', { current: [], history: [], errors: [] }],
+        ['fullmakt', { active: [], history: [], errors: [] }],
         ['arbeidssoeker', { isRegistered: false, errors: [] }],
         ['case', { openStoQueues: [], errors: [] }]
     ])('does not create badges for an empty %s source', (source, data) => {
@@ -268,7 +269,7 @@ describe('adaptBadgeResult', () => {
             })
         ).badges;
         const fullmakt = adaptBadgeResult('fullmakt', {
-            current: [{ id: '0' }],
+            active: [{ id: '0' }],
             history: [{ id: '0' }],
             errors: []
         }).badges;
@@ -293,8 +294,8 @@ describe('adaptBadgeResult', () => {
         ['person', personResult({ languages: undefined })],
         ['person', personResult({ isNavEmployee: 'true' })],
         ['person', personResult({ hasGuardianship: null })],
-        ['fullmakt', { current: [], history: null, errors: [] }],
-        ['fullmakt', { current: {}, history: [], errors: [] }],
+        ['fullmakt', { active: [], history: null, errors: [] }],
+        ['fullmakt', { active: {}, history: [], errors: [] }],
         ['arbeidssoeker', { isRegistered: null, errors: [] }],
         ['case', { openStoQueues: null, errors: [] }],
         ['case', { openStoQueues: [{ threadList: null }], errors: [] }],

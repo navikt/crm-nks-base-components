@@ -55,15 +55,15 @@ Vises når `Person__c.INT_IsDeceased__c = true`. Detaljvisningen bruker dødsdat
 
 Viser fullmakter der personen er fullmaktsgiver. Fullmaktens områder og handlinger avgjør hva fullmektigen kan gjøre.
 
-Data hentes av `NKS_FullmaktBadgeSource.current` via `FullmaktService.getFullmaktsgiver`, ikke fra `INT_PowerOfAttorney__c`.
+Data hentes av `NKS_FullmaktController.getAllFullmakter` via `FullmaktService.getAllFullmakter`, ikke fra `INT_PowerOfAttorney__c`. Resultatet deles i `active` og `history`.
 
 For å vises må fullmakten:
 
 -   ha `gyldigFraOgMed` satt til i dag eller tidligere
--   ha tom `gyldigTilOgMed`, eller en sluttdato i dag eller senere
--   ha minst ett område hvor `handling` inneholder `KOMMUNISER` eller `SKRIV`
+-   ikke ha en hendelse av typen `OPPHOER_AV_NAV` eller `OPPHOER_AV_BRUKER`
+-   ha minst ett tema i `leserettigheter`
 
-Bare områdene med disse handlingene tas med i visningen. API-responsens `omraade` inneholder objekter med `tema` og `handling`, ikke en liste med temakoder alene.
+Områdene i visningen hentes fra temakodene i `leserettigheter`. Den nyeste OPPHOER-hendelsen bestemmer historisk status: `OPPHOER_AV_NAV` gir «Utløpt», og `OPPHOER_AV_BRUKER` gir «Avsluttet». Sluttdato overstyrer ikke status.
 
 Temanavn slås opp i `Common_Code__c` med `CRM_Code_Set__c = 'Tema'`, og områdene grupperes ved hjelp av modellene i [NKS_FullmaktController](../../classes/NKS_FullmaktController.cls).
 

@@ -28,7 +28,7 @@ private class NKS_BadgesControllerTest {
         Map<String, Object> fullmakt = (Map<String, Object>) JSON.deserializeUntyped(
             JSON.serialize(NKS_BadgesController.getFullmaktBadges(null))
         );
-        Assert.areEqual(new Set<String>{ 'current', 'history', 'errors' }, fullmakt.keySet());
+        Assert.areEqual(new Set<String>{ 'active', 'history', 'errors' }, fullmakt.keySet());
         Map<String, Object> jobseeker = (Map<String, Object>) JSON.deserializeUntyped(
             JSON.serialize(NKS_BadgesController.getArbeidssoekerBadges(null))
         );
@@ -79,7 +79,7 @@ private class NKS_BadgesControllerTest {
     static void absentInputs() {
         Test.startTest();
         Assert.isFalse(NKS_BadgesController.getPersonBadges(null).isNavEmployee);
-        Assert.isTrue(NKS_BadgesController.getFullmaktBadges(null).current.isEmpty());
+        Assert.isTrue(NKS_BadgesController.getFullmaktBadges(null).active.isEmpty());
         Assert.isFalse(NKS_BadgesController.getArbeidssoekerBadges(null).isRegistered);
         Assert.isTrue(NKS_BadgesController.getCaseBadges(null).openStoQueues.isEmpty());
         Assert.areEqual(0, Limits.getQueries());
@@ -234,7 +234,7 @@ private class NKS_BadgesControllerTest {
             NKS_ArbeidssoekerBadgeResult jobResult = NKS_BadgesController.getArbeidssoekerBadges('12345678901');
             Assert.isTrue(personResult.securityMeasures.isEmpty());
             Assert.isNull(personResult.death);
-            Assert.isTrue(fullmaktResult.current.isEmpty());
+            Assert.isTrue(fullmaktResult.active.isEmpty());
             Assert.isFalse(jobResult.isRegistered);
             Assert.areEqual(1, personResult.errors.size());
             Assert.areEqual(1, fullmaktResult.errors.size());
@@ -246,86 +246,80 @@ private class NKS_BadgesControllerTest {
 
     @IsTest
     static void activeFullmaktDatesAndAreas() {
-        List<NKS_FullmaktController.FullmaktsgiverWrapper> records = new List<NKS_FullmaktController.FullmaktsgiverWrapper>();
+        List<NKS_FullmaktController.Fullmakt> records = new List<NKS_FullmaktController.Fullmakt>();
         for (Integer i = 0; i < 4; i++) {
-            NKS_FullmaktController.FullmaktsgiverWrapper record = new NKS_FullmaktController.FullmaktsgiverWrapper();
+            NKS_FullmaktController.Fullmakt record = new NKS_FullmaktController.Fullmakt();
+            record.fullmaktId = 'fullmakt-' + i;
             record.fullmektig = '12345678901';
-            record.fullmektigsNavn = 'Old name';
             record.gyldigFraOgMed = i == 1 ? Date.today().addDays(1) : Date.today();
             record.gyldigTilOgMed = i == 2 ? Date.today().addDays(-1) : Date.today();
-            NKS_FullmaktController.Omraade area = new NKS_FullmaktController.Omraade();
-            area.tema = 'DAG';
-            area.handling = new List<String>{ i == 3 ? 'LES' : 'SKRIV' };
-            record.omraade = new List<NKS_FullmaktController.Omraade>{ area };
+            record.leserettigheter = new List<String>{ 'DAG', 'PEN' };
+            record.skriverettigheter = i == 3 ? new List<String>() : new List<String>{ 'DAG' };
+            record.endringslogg = new List<NKS_FullmaktController.Endring>();
             records.add(record);
         }
-        Test.setMock(HttpCalloutMock.class, new FullmaktBodyMock(JSON.serialize(records), '[]'));
+        Test.setMock(HttpCalloutMock.class, new SingleRequestMock(200, 'OK', JSON.serialize(records), null));
         Test.startTest();
         NKS_FullmaktBadgeResult result = NKS_BadgesController.getFullmaktBadges(person().Id);
+        Assert.areEqual(1, Limits.getCallouts(), 'Active and history share one API call');
         Test.stopTest();
         Assert.isTrue(result.errors.isEmpty(), JSON.serialize(result));
-        Assert.areEqual(1, result.current.size(), 'Inclusive date boundaries and only writable/communicable areas');
-        NKS_FullmaktBadgeContent content = result.current[0];
-        Assert.areEqual('0', content.id);
-        Assert.areNotEqual('Old name', content.motpartsNavn);
-        Assert.areEqual('Fullmektig', content.motpartsRolle);
-        Assert.areEqual('12345678901', content.motpartsPersonident);
+        Assert.areEqual(3, result.active.size(), 'End dates do not override the latest event status');
+        NKS_FullmaktController.FullmaktVisning content = result.active[0];
+        Assert.areEqual('fullmakt-0', content.id);
+        Assert.areEqual('Harry Potter', content.navn);
+        Assert.areEqual('Harry Potter - 12345678901', content.fullmektigLabel);
+        Assert.areEqual('12345678901', content.fullmektig);
         Assert.areEqual(Date.today(), content.gyldigFraOgMed);
         Assert.areEqual(Date.today(), content.gyldigTilOgMed);
-        Assert.areEqual(1, content.formattedOmraadeListByThemeGroup.size());
+        Assert.areEqual(2, content.omraader.size());
+        Assert.areEqual('Arbeid', content.omraader[0].themeGroup);
+        Assert.areEqual('DAG', content.omraader[0].temaString);
+        Assert.areEqual('Pensjon', content.omraader[1].themeGroup);
+        Assert.areEqual('PEN', content.omraader[1].temaString);
+        Assert.areEqual('fullmakt-2', result.active[1].id);
+        Assert.areEqual('fullmakt-3', result.active[2].id);
     }
 
     @IsTest
-    static void historyHandlesMissingEndDateAndEmptyLogs() {
+    static void latestUserTerminationIsHistoricalWithoutEndDate() {
         String history =
-            '[{"fullmaktEndringsloggDetails":[]},' +
-            '{"fullmaktEndringsloggDetails":[{"fullmektig":"12345678901","opphoert":false,"gyldigFraOgMed":"2020-01-01"}]},' +
-            '{"fullmaktEndringsloggDetails":[{"fullmektig":"12345678901","opphoert":true,"omraade":[]}]}]';
-        Test.setMock(HttpCalloutMock.class, new FullmaktBodyMock('[]', history));
+            '[{"fullmektig":"12345678901","gyldigFraOgMed":"2020-01-01",' +
+            '"leserettigheter":[],"skriverettigheter":[],"endringslogg":[]},' +
+            '{"fullmektig":"12345678901","gyldigFraOgMed":"2020-01-01",' +
+            '"leserettigheter":["DAG"],"skriverettigheter":["DAG"],"endringslogg":[' +
+            '{"endringId":1,"registrert":"2024-01-01T00:00:00Z","hendelse":"OPPHOER_AV_BRUKER"},' +
+            '{"endringId":2,"registrert":"2020-01-01T00:00:00Z","hendelse":"OPPRETTELSE_AV_BRUKER"}]}]';
+        Test.setMock(HttpCalloutMock.class, new SingleRequestMock(200, 'OK', history, null));
         Test.startTest();
         NKS_FullmaktBadgeResult result = NKS_BadgesController.getFullmaktBadges(person().Id);
         Test.stopTest();
         Assert.isTrue(result.errors.isEmpty(), JSON.serialize(result));
-        Assert.isTrue(result.current.isEmpty());
-        List<NKS_FullmaktHistoryBadgeContent> historyContent = result.history;
-        Assert.areEqual(1, historyContent.size());
-        Assert.areEqual('Avsluttet', historyContent[0].status);
-        Assert.isNotNull(historyContent[0].formattedOmraadeListByThemeGroup);
-    }
-
-    private class FullmaktBodyMock implements HttpCalloutMock {
-        private String currentBody;
-        private String historyBody;
-        private Integer callCount = 0;
-        FullmaktBodyMock(String currentBody, String historyBody) {
-            this.currentBody = currentBody;
-            this.historyBody = historyBody;
-        }
-        public HttpResponse respond(HttpRequest request) {
-            HttpResponse response = new HttpResponse();
-            response.setStatusCode(200);
-            response.setBody(callCount++ == 0 ? currentBody : historyBody);
-            return response;
-        }
+        Assert.isTrue(result.active.isEmpty());
+        Assert.areEqual(1, result.history.size());
+        Assert.areEqual('Avsluttet', result.history[0].status);
+        Assert.areEqual('01.01.2020- Tidsubegrenset', result.history[0].periode);
+        Assert.isNotNull(result.history[0].navn);
+        Assert.isNotNull(result.history[0].omraader);
     }
 
     @IsTest
-    static void fullmaktSources() {
-        Test.setMock(HttpCalloutMock.class, new FullmaktMock(200, 200));
+    static void fullmaktBadges() {
+        ApiMock.setTestMock('GET_ALL_FULLMAKTSGIVER', 200, 'OK');
         Test.startTest();
         NKS_FullmaktBadgeResult result = NKS_BadgesController.getFullmaktBadges(person().Id);
         Test.stopTest();
         Assert.isTrue(result.errors.isEmpty(), JSON.serialize(result));
-        Assert.isFalse(result.current.isEmpty());
+        Assert.isFalse(result.active.isEmpty());
         Assert.isFalse(result.history.isEmpty());
         Set<String> activeIds = new Set<String>();
-        for (NKS_FullmaktBadgeContent content : result.current) {
+        for (NKS_FullmaktController.FullmaktVisning content : result.active) {
             Assert.isNotNull(content.id);
             Assert.isFalse(activeIds.contains(content.id));
             activeIds.add(content.id);
         }
         Set<String> historyIds = new Set<String>();
-        for (NKS_FullmaktHistoryBadgeContent content : result.history) {
+        for (NKS_FullmaktController.FullmaktVisning content : result.history) {
             Assert.isNotNull(content.id);
             Assert.isFalse(historyIds.contains(content.id));
             historyIds.add(content.id);
@@ -333,24 +327,44 @@ private class NKS_BadgesControllerTest {
     }
 
     @IsTest
-    static void activeFullmaktFailurePreservesHistory() {
-        Test.setMock(HttpCalloutMock.class, new FullmaktMock(400, 200));
+    static void historyShowsOnlyThreeMostRecentFullmakter() {
+        Test.setMock(
+            HttpCalloutMock.class,
+            new SingleRequestMock(200, 'OK', NKS_FullmaktControllerTest.historicalFullmakterBody(), null)
+        );
         Test.startTest();
         NKS_FullmaktBadgeResult result = NKS_BadgesController.getFullmaktBadges(person().Id);
+        Assert.areEqual(1, Limits.getCallouts());
         Test.stopTest();
-        Assert.areEqual(1, result.errors.size());
-        Assert.isTrue(result.current.isEmpty());
-        Assert.isFalse(result.history.isEmpty());
+        Assert.isTrue(result.errors.isEmpty(), JSON.serialize(result));
+        Assert.areEqual(3, result.history.size());
+        Assert.areEqual('expired-0', result.history[0].fullmektigLabel);
+        Assert.areEqual('expired-2', result.history[2].fullmektigLabel);
+        Assert.areEqual('0', result.history[0].id);
+        Assert.areEqual('2', result.history[2].id);
     }
 
     @IsTest
-    static void historyFailurePreservesCurrent() {
-        Test.setMock(HttpCalloutMock.class, new FullmaktMock(200, 400));
+    static void fullmaktFailureReportsSharedError() {
+        ApiMock.setTestMock('GET_ALL_FULLMAKTSGIVER', 500, 'Internal Server Error');
         Test.startTest();
         NKS_FullmaktBadgeResult result = NKS_BadgesController.getFullmaktBadges(person().Id);
         Test.stopTest();
         Assert.areEqual(1, result.errors.size());
-        Assert.isFalse(result.current.isEmpty());
+        Assert.areEqual('Kunne ikke hente fullmakter: Fullmakt-API: HTTP 500', result.errors[0]);
+        Assert.isTrue(result.active.isEmpty());
+        Assert.isTrue(result.history.isEmpty());
+    }
+
+    @IsTest
+    static void invalidFullmaktResponseReportsError() {
+        Test.setMock(HttpCalloutMock.class, new SingleRequestMock(200, 'OK', 'null', null));
+        Test.startTest();
+        NKS_FullmaktBadgeResult result = NKS_BadgesController.getFullmaktBadges(person().Id);
+        Test.stopTest();
+        Assert.areEqual(1, result.errors.size());
+        Assert.areEqual('Kunne ikke hente fullmakter: Ugyldig fullmaktssvar', result.errors[0]);
+        Assert.isTrue(result.active.isEmpty());
         Assert.isTrue(result.history.isEmpty());
     }
 
@@ -573,30 +587,6 @@ private class NKS_BadgesControllerTest {
             HttpResponse response = new HttpResponse();
             response.setStatusCode(status);
             response.setBody(body);
-            return response;
-        }
-    }
-
-    private class FullmaktMock implements HttpCalloutMock {
-        private Integer currentStatus;
-        private Integer historyStatus;
-        private Integer callCount = 0;
-        FullmaktMock(Integer currentStatus, Integer historyStatus) {
-            this.currentStatus = currentStatus;
-            this.historyStatus = historyStatus;
-        }
-        public HttpResponse respond(HttpRequest request) {
-            Boolean history = callCount++ > 0;
-            Integer status = history ? historyStatus : currentStatus;
-            ApiMock mock = new ApiMock();
-            mock.initMock(
-                history ? 'GET_FULLMAKTSGIVER_HISTORIKK' : 'GET_FULLMAKTSGIVER',
-                status,
-                status == 200 ? 'ok' : 'ERROR'
-            );
-            HttpResponse response = new HttpResponse();
-            response.setStatusCode(status);
-            response.setBody(mock.body);
             return response;
         }
     }

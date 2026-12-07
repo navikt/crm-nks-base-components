@@ -81,12 +81,12 @@ function personBadges(result) {
 }
 
 function fullmaktBadges(result) {
-    if (!Array.isArray(result.current) || !Array.isArray(result.history)) {
+    if (!Array.isArray(result.active) || !Array.isArray(result.history)) {
         throw new Error('Invalid fullmakt badge source result');
     }
     const badges = [];
-    if (result.current.length) {
-        badges.push(createBadge('powerOfAttorney', 'Fullmakt', result.current));
+    if (result.active.length) {
+        badges.push(createBadge('powerOfAttorney', 'Fullmakt', result.active));
     }
     if (result.history.length) {
         badges.push(createBadge('historicalGuardianship', 'Historiske fullmakter', result.history));

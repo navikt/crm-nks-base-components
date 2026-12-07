@@ -13,7 +13,9 @@ public with sharing class NKS_BadgeService {
     public static void loadPerson(Id personId, NKS_PersonBadgeResult result) {
         requireType(personId, Person__c.SObjectType);
         String optionalField = 'HOT_DegreeOfHearingAndVisualImpairment__c';
-        Boolean hasImpairment = Person__c.SObjectType.getDescribe().fields.getMap().containsKey(optionalField) && Person__c.SObjectType.getDescribe().fields.getMap().get(optionalField).getDescribe().isAccessible();
+        Boolean hasImpairment =
+            Person__c.SObjectType.getDescribe().fields.getMap().containsKey(optionalField) &&
+            Person__c.SObjectType.getDescribe().fields.getMap().get(optionalField).getDescribe().isAccessible();
         String query =
             'SELECT Id, INT_IsDeceased__c, INT_DateOfDeath__c, ' +
             'INT_GuardianshipOrFuturePowerOfAttorney__c, INT_SpokenLanguageIntepreter__c, ' +
@@ -109,7 +111,7 @@ public with sharing class NKS_BadgeService {
         for (Guardianship item : guardianships) {
             idents.add(item.vergeEllerFullmektig?.motpartsPersonident);
         }
-        Map<String, String> names = personNames(idents);
+        Map<String, String> names = NKS_PersonNameUtility.getNames(idents);
         List<NKS_GuardianshipBadgeContent> content = new List<NKS_GuardianshipBadgeContent>();
         for (Integer i = 0; i < guardianships.size(); i++) {
             Guardianship item = guardianships[i];
@@ -174,96 +176,10 @@ public with sharing class NKS_BadgeService {
         if (personList.isEmpty()) {
             throw new BadgeSourceException('Personen finnes ikke eller er ikke tilgjengelig');
         }
-        try {
-            addActiveFullmakt(personList[0].Name, result);
-        } catch (Exception error) {
-            result.reportError('Kunne ikke hente aktive fullmakter', error);
-        }
-        try {
-            List<NKS_FullmaktController.FullmaktsgiverHistorikk> history = NKS_FullmaktBadgeSource.history(
-                personList[0].Name
-            );
-            if (history != null && !history.isEmpty()) {
-                List<NKS_FullmaktHistoryBadgeContent> content = new List<NKS_FullmaktHistoryBadgeContent>();
-                for (Integer i = 0; i < history.size(); i++) {
-                    NKS_FullmaktController.FullmaktsgiverHistorikk item = history[i];
-                    NKS_FullmaktHistoryBadgeContent detail = new NKS_FullmaktHistoryBadgeContent();
-                    detail.id = String.valueOf(i);
-                    detail.fullmektigsNavn = item.fullmektigsNavn;
-                    detail.periode = item.periode;
-                    detail.status = item.status;
-                    detail.formattedOmraadeListByThemeGroup = sortedAreas(item.formattedOmraadeListByThemeGroup);
-                    content.add(detail);
-                }
-                result.history = content;
-            }
-        } catch (Exception error) {
-            result.reportError('Kunne ikke hente historiske fullmakter', error);
-        }
-    }
-
-    private static void addActiveFullmakt(String personIdent, NKS_FullmaktBadgeResult result) {
-        List<NKS_FullmaktController.Fullmaktsgiver> items = NKS_FullmaktBadgeSource.current(personIdent);
-        if (items == null || items.isEmpty()) {
-            return;
-        }
-        Set<String> idents = new Set<String>();
-        for (NKS_FullmaktController.Fullmaktsgiver item : items) {
-            idents.add(item.motpartsPersonident);
-        }
-        Map<String, String> names = personNames(idents);
-        List<NKS_FullmaktBadgeContent> content = new List<NKS_FullmaktBadgeContent>();
-        for (Integer i = 0; i < items.size(); i++) {
-            NKS_FullmaktController.Fullmaktsgiver item = items[i];
-            if (
-                item.gyldigFraOgMed == null ||
-                item.gyldigFraOgMed > Date.today() ||
-                (item.gyldigTilOgMed != null &&
-                item.gyldigTilOgMed < Date.today())
-            ) {
-                continue;
-            }
-            NKS_FullmaktController.Fullmaktsgiver filtered = new NKS_FullmaktController.Fullmaktsgiver();
-            filtered.omraader = new List<NKS_FullmaktController.Omraade>();
-            if (item.omraader != null) {
-                for (NKS_FullmaktController.Omraade area : item.omraader) {
-                    if (
-                        area.handling != null &&
-                        (area.handling.contains('KOMMUNISER') || area.handling.contains('SKRIV'))
-                    ) {
-                        filtered.omraader.add(area);
-                    }
-                }
-            }
-            if (filtered.omraader.isEmpty()) {
-                continue;
-            }
-            String name = String.isNotBlank(names.get(item.motpartsPersonident))
-                ? names.get(item.motpartsPersonident)
-                : item.motpartsNavn;
-            NKS_FullmaktBadgeContent detail = new NKS_FullmaktBadgeContent();
-            detail.id = String.valueOf(i);
-            detail.motpartsNavn = name;
-            detail.motpartsRolle = item.motpartsRolle;
-            detail.motpartsPersonident = item.motpartsPersonident;
-            detail.gyldigFraOgMed = item.gyldigFraOgMed;
-            detail.gyldigTilOgMed = item.gyldigTilOgMed;
-            detail.formattedOmraadeListByThemeGroup = sortedAreas(filtered.formattedOmraadeListByThemeGroup);
-            content.add(detail);
-        }
-        result.current = content;
-    }
-
-    private static List<NKS_FullmaktController.OmraadeGroup> sortedAreas(
-        List<NKS_FullmaktController.OmraadeGroup> groups
-    ) {
-        groups.sort(new AreaComparator());
-        return groups;
-    }
-
-    private class AreaComparator implements Comparator<NKS_FullmaktController.OmraadeGroup> {
-        public Integer compare(NKS_FullmaktController.OmraadeGroup left, NKS_FullmaktController.OmraadeGroup right) {
-            return left.themeGroup.compareTo(right.themeGroup);
+        NKS_FullmaktController.Fullmakter fullmakter = NKS_FullmaktController.getAllFullmakter(personList[0].Name);
+        result.active = fullmakter.active;
+        for (Integer i = 0; i < Math.min(3, fullmakter.history.size()); i++) {
+            result.history.add(fullmakter.history[i]);
         }
     }
 
@@ -296,28 +212,6 @@ public with sharing class NKS_BadgeService {
                 return;
             }
         }
-    }
-
-    private static Map<String, String> personNames(Set<String> idents) {
-        idents.remove(null);
-        idents.remove('');
-        Map<String, String> names = new Map<String, String>();
-        if (!idents.isEmpty()) {
-            for (Account account : [
-                SELECT Name, CRM_Person__r.Name, CRM_Person__r.NKS_Full_Name__c
-                FROM Account
-                WHERE CRM_Person__c != NULL AND CRM_Person__r.Name IN :idents
-                WITH USER_MODE
-            ]) {
-                names.put(
-                    account.CRM_Person__r.Name,
-                    String.isNotBlank(account.CRM_Person__r.NKS_Full_Name__c)
-                        ? account.CRM_Person__r.NKS_Full_Name__c
-                        : account.Name
-                );
-            }
-        }
-        return names;
     }
 
     public static void requireType(Id recordId, Schema.SObjectType expectedType) {
