@@ -2,16 +2,16 @@ public with sharing class NKS_SecurityWarning {
 
     @AuraEnabled(cacheable=true)
     public static String getSecurityWarning(Id recordId, String relationshipField, String objectApiName) {
-        List<Security_Warning__Mdt> secWarnings = [Select Id, Account__c, Warning_text__c from Security_Warning__Mdt];
+        List<Security_Warning__Mdt> secWarnings = [Select Id, Account__c, Warning_text__c from Security_Warning__Mdt WITH SYSTEM_MODE];
         if(secWarnings.isEmpty())
             return null;
         
         Id personId = null;
         String queryString = 'SELECT ' + relationshipField + ' FROM ' + objectApiName + ' WHERE Id = :recordId LIMIT 1';
         List<SObject> objList = Database.query(String.escapeSingleQuotes(queryString));
-        if (!objList.isEmpty()) {
-            personId = (Id) getFieldValue(objList[0], relationshipField);
-        }
+        if(objList.isEmpty())
+            return null;
+        personId = (Id) getFieldValue(objList[0], relationshipField);
         for(Security_Warning__Mdt secWarning : secWarnings) {
             if(secWarning.Account__c == personId) {
                 return secWarning.Warning_text__c;
