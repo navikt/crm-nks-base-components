@@ -1,0 +1,52 @@
+:host {
+    display: block;
+}
+
+/* SALESFORCE HACK!! */
+/* Hide the component when the is-hidden class is applied */
+:host(.is-hidden) {
+    margin-bottom: calc(-1 * var(--flexipage-component-margin-bottom, 0.75rem));
+}
+
+.security-warning {
+    background-color: var(--slds-g-color-palette-yellow-90, #f9e3b6);
+    border-radius: 1.25rem;
+    color: var(--slds-g-color-palette-neutral-15, #242424);
+    font-size: 1rem;
+    line-height: 1.5rem;
+}
+
+.warning-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    padding: 1rem;
+    border: 0;
+    border-radius: 1.25rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+}
+
+.warning-header:focus-visible {
+    outline: 2px solid var(--slds-g-color-palette-neutral-15, #242424);
+    outline-offset: 2px;
+}
+
+.warning-header lightning-icon {
+    flex-shrink: 0;
+    --slds-c-icon-color-foreground-default: var(--slds-g-color-palette-neutral-15, #242424);
+}
+
+.warning-content {
+    padding: 0 1rem 1.5rem;
+}
+
+.warning-content p + p {
+    margin-top: 1rem;
+}

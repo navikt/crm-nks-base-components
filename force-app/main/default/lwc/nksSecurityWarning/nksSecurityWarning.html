@@ -1,0 +1,24 @@
+<template>
+    <div lwc:if={showWarning} class="security-warning">
+        <span class="slds-assistive-text" role="alert">Advarsel: Viktig melding om denne brukeren!</span>
+        <button
+            class="warning-header"
+            type="button"
+            aria-expanded={isExpanded}
+            aria-controls="warning-content"
+            onclick={handleToggle}
+        >
+            <span>Viktig melding om denne brukeren!</span>
+            <lightning-icon
+                icon-name={iconName}
+                size="xx-small"
+                alternative-text=""
+                aria-hidden="true"
+            ></lightning-icon>
+        </button>
+        <div id="warning-content" class="warning-content" hidden={isCollapsed}>
+            <lightning-formatted-text value={warningText}></lightning-formatted-text>
+        </div>
+    </div>
+    <div lwc:else></div>
+</template>
