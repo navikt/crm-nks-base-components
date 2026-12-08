@@ -47,6 +47,56 @@ public with sharing class NKS_FullmaktControllerTest {
     }
 
     @IsTest
+    static void configuredMockHasValidRightsAndCreationBeforeTermination() {
+        ApiMock.setTestMock('GET_ALL_FULLMAKTSGIVER', 200, 'OK');
+        Test.startTest();
+        HttpResponse response = FullmaktService.getAllFullmakter('01234567890');
+        Test.stopTest();
+        List<NKS_FullmaktController.Fullmakt> fullmakter = (List<NKS_FullmaktController.Fullmakt>) JSON.deserialize(
+            response.getBody(),
+            List<NKS_FullmaktController.Fullmakt>.class
+        );
+        for (NKS_FullmaktController.Fullmakt fullmakt : fullmakter) {
+            assertWriteRightsIncludedInReadRights(fullmakt);
+            for (NKS_FullmaktController.Endring change : fullmakt.endringslogg) {
+                assertWriteRightsIncludedInReadRights(change);
+                if (change.hendelse == 'OPPHOER_AV_BRUKER' || change.hendelse == 'OPPHOER_AV_NAV') {
+                    Boolean hasEarlierCreation = false;
+                    for (NKS_FullmaktController.Endring candidate : fullmakt.endringslogg) {
+                        if (candidate.hendelse == 'OPPRETTELSE_AV_BRUKER' && candidate.registrert < change.registrert) {
+                            hasEarlierCreation = true;
+                            break;
+                        }
+                    }
+                    Assert.isTrue(hasEarlierCreation, 'Termination must follow creation: ' + fullmakt.fullmaktId);
+                }
+            }
+        }
+    }
+
+    private static void assertWriteRightsIncludedInReadRights(NKS_FullmaktController.FullmaktRettigheter rights) {
+        Assert.isTrue(
+            new Set<String>(rights.leserettigheter).containsAll(rights.skriverettigheter),
+            'Every write-right code must also be a read-right code'
+        );
+    }
+
+    private static NKS_FullmaktController.Endring creationChange(
+        NKS_FullmaktController.Fullmakt fullmakt,
+        Datetime registered
+    ) {
+        NKS_FullmaktController.Endring creation = new NKS_FullmaktController.Endring();
+        creation.endringId = 0;
+        creation.registrert = registered;
+        creation.hendelse = 'OPPRETTELSE_AV_BRUKER';
+        creation.gyldigFraOgMed = fullmakt.gyldigFraOgMed;
+        creation.gyldigTilOgMed = fullmakt.gyldigTilOgMed;
+        creation.leserettigheter = fullmakt.leserettigheter;
+        creation.skriverettigheter = fullmakt.skriverettigheter;
+        return creation;
+    }
+
+    @IsTest
     static void testGetAllFullmakterErrorHandling() {
         ApiMock.setTestMock('GET_ALL_FULLMAKTSGIVER', 500, 'Internal Server Error');
 
@@ -143,6 +193,9 @@ public with sharing class NKS_FullmaktControllerTest {
             change.endringId = 1;
             change.registrert = Datetime.now();
             change.hendelse = events[i];
+            if (i > 0) {
+                record.endringslogg.add(creationChange(record, change.registrert.addDays(-1)));
+            }
             record.endringslogg.add(change);
             records.add(record);
         }
@@ -151,19 +204,23 @@ public with sharing class NKS_FullmaktControllerTest {
         NKS_FullmaktController.Fullmakter result = NKS_FullmaktController.getAllFullmakter('01234567890');
         Test.stopTest();
         Assert.areEqual(2, result.active.size());
-        Assert.areEqual('0', result.active[0].id);
-        Assert.areEqual('Aktiv', result.active[0].status);
-        Assert.areEqual('1', result.active[1].id);
-        Assert.areEqual('Aktiv', result.active[1].status);
-        Assert.isFalse(result.active[1].opphoert);
+        Set<String> activeIds = new Set<String>();
+        for (NKS_FullmaktController.FullmaktVisning fullmakt : result.active) {
+            activeIds.add(fullmakt.id);
+            Assert.areEqual('Aktiv', fullmakt.status);
+            Assert.isFalse(fullmakt.opphoert);
+        }
+        Assert.areEqual(new Set<String>{ '0', '1' }, activeIds);
         Assert.areEqual(2, result.history.size());
-        Assert.areEqual('2', result.history[0].id);
-        Assert.areEqual('Utløpt', result.history[0].status);
-        Assert.areEqual('3', result.history[1].id);
-        Assert.areEqual('Avsluttet', result.history[1].status);
-        Assert.isTrue(result.history[0].opphoert);
-        Assert.isTrue(result.history[1].opphoert);
-        Assert.isNull(result.history[0].gyldigTilOgMed);
+        Map<String, NKS_FullmaktController.FullmaktVisning> historyById =
+            new Map<String, NKS_FullmaktController.FullmaktVisning>();
+        for (NKS_FullmaktController.FullmaktVisning fullmakt : result.history) {
+            historyById.put(fullmakt.id, fullmakt);
+            Assert.isTrue(fullmakt.opphoert);
+        }
+        Assert.areEqual('Utløpt', historyById.get('2').status);
+        Assert.areEqual('Avsluttet', historyById.get('3').status);
+        Assert.isNull(historyById.get('2').gyldigTilOgMed);
     }
 
     @IsTest
@@ -197,7 +254,8 @@ public with sharing class NKS_FullmaktControllerTest {
                 laterChange,
                 tiedOpphoer,
                 latestOpphoer,
-                olderOpphoer
+                olderOpphoer,
+                creationChange(record, olderOpphoer.registrert.addDays(-1))
             };
             records.add(record);
         }
@@ -258,6 +316,7 @@ public with sharing class NKS_FullmaktControllerTest {
                 change.endringId = i;
                 change.registrert = Datetime.now();
                 change.hendelse = 'OPPHOER_AV_NAV';
+                record.endringslogg.add(creationChange(record, change.registrert.addDays(-1)));
                 record.endringslogg.add(change);
             }
             records.add(record);
@@ -333,9 +392,18 @@ public with sharing class NKS_FullmaktControllerTest {
                     'skriverettigheter' => new List<String>(),
                     'endringslogg' => new List<Object>{
                         new Map<String, Object>{
-                            'endringId' => i,
+                            'endringId' => 1,
+                            'registrert' => Datetime.newInstanceGMT(2023, 12, 31, 0, 0, 0),
+                            'hendelse' => 'OPPRETTELSE_AV_BRUKER',
+                            'leserettigheter' => new List<String>{ 'ARP' },
+                            'skriverettigheter' => new List<String>()
+                        },
+                        new Map<String, Object>{
+                            'endringId' => i + 2,
                             'registrert' => Datetime.newInstanceGMT(2024, 1, 5 - i, 0, 0, 0),
-                            'hendelse' => 'OPPHOER_AV_NAV'
+                            'hendelse' => 'OPPHOER_AV_NAV',
+                            'leserettigheter' => new List<String>{ 'ARP' },
+                            'skriverettigheter' => new List<String>()
                         }
                     }
                 }
@@ -364,6 +432,26 @@ public with sharing class NKS_FullmaktControllerTest {
         };
         List<Object> records = new List<Object>();
         for (Integer i = 0; i < 2; i++) {
+            List<Object> changes = new List<Object>{
+                new Map<String, Object>{
+                    'endringId' => 1,
+                    'registrert' => '2024-05-30T10:00:00Z',
+                    'hendelse' => 'OPPRETTELSE_AV_BRUKER',
+                    'leserettigheter' => themes,
+                    'skriverettigheter' => themes
+                }
+            };
+            if (i == 1) {
+                changes.add(
+                    new Map<String, Object>{
+                        'endringId' => 2,
+                        'registrert' => '2024-06-01T10:00:00Z',
+                        'hendelse' => 'OPPHOER_AV_NAV',
+                        'leserettigheter' => themes,
+                        'skriverettigheter' => themes
+                    }
+                );
+            }
             records.add(
                 new Map<String, Object>{
                     'fullmaktId' => '00000000-0000-0000-0000-00000000000' + i,
@@ -373,13 +461,7 @@ public with sharing class NKS_FullmaktControllerTest {
                     'gyldigTilOgMed' => i == 0 ? null : Date.newInstance(2024, 6, 1),
                     'leserettigheter' => themes,
                     'skriverettigheter' => themes,
-                    'endringslogg' => new List<Object>{
-                        new Map<String, Object>{
-                            'endringId' => i + 1,
-                            'registrert' => '2024-06-01T10:00:00Z',
-                            'hendelse' => i == 0 ? 'OPPRETTELSE_AV_BRUKER' : 'OPPHOER_AV_NAV'
-                        }
-                    }
+                    'endringslogg' => changes
                 }
             );
         }

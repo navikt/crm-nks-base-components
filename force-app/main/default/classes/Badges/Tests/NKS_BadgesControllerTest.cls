@@ -288,8 +288,10 @@ private class NKS_BadgesControllerTest {
             '"leserettigheter":[],"skriverettigheter":[],"endringslogg":[]},' +
             '{"fullmektig":"12345678901","gyldigFraOgMed":"2020-01-01",' +
             '"leserettigheter":["DAG"],"skriverettigheter":["DAG"],"endringslogg":[' +
-            '{"endringId":1,"registrert":"2024-01-01T00:00:00Z","hendelse":"OPPHOER_AV_BRUKER"},' +
-            '{"endringId":2,"registrert":"2020-01-01T00:00:00Z","hendelse":"OPPRETTELSE_AV_BRUKER"}]}]';
+            '{"endringId":2,"registrert":"2024-01-01T00:00:00Z","hendelse":"OPPHOER_AV_BRUKER",' +
+            '"leserettigheter":["DAG"],"skriverettigheter":["DAG"]},' +
+            '{"endringId":1,"registrert":"2020-01-01T00:00:00Z","hendelse":"OPPRETTELSE_AV_BRUKER",' +
+            '"leserettigheter":["DAG"],"skriverettigheter":["DAG"]}]}]';
         Test.setMock(HttpCalloutMock.class, new SingleRequestMock(200, 'OK', history, null));
         Test.startTest();
         NKS_FullmaktBadgeResult result = NKS_BadgesController.getFullmaktBadges(person().Id);
