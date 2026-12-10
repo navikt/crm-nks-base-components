@@ -154,7 +154,6 @@ export default class NksPersonInformation extends NavigationMixin(LightningEleme
                 if (result.underOppfolging && result.OppfolgingsEnhet.enhetId === '4154') {
                     this.erNasjonalOppfolging = true;
                     this.setWiredBadge();
-                    this.setWiredBadge();
                 }
             }
         } catch (error) {
