@@ -1,5 +1,4 @@
 import { LightningElement, api, wire } from 'lwc';
-import { refreshApex } from '@salesforce/apex';
 import { getFieldValue, getRecord } from 'lightning/uiRecordApi';
 import { NavigationMixin } from 'lightning/navigation';
 
@@ -16,15 +15,15 @@ import WRITTEN_STANDARD_FIELD from '@salesforce/schema/MessagingSession.Messagin
 
 import NAV_ICONS from '@salesforce/resourceUrl/NKS_navIcons';
 
-import getPersonBadgesAndInfo from '@salesforce/apex/NKS_PersonBadgesController.getPersonBadgesAndInfo';
-import getPersonAccessBadges from '@salesforce/apex/NKS_PersonAccessBadgesController.getPersonAccessBadges';
+import getPersonBadges from '@salesforce/apex/NKS_BadgesController.getPersonBadges';
+import getFullmaktBadges from '@salesforce/apex/NKS_BadgesController.getFullmaktBadges';
+import getArbeidssoekerBadges from '@salesforce/apex/NKS_BadgesController.getArbeidssoekerBadges';
 import getVeilederName from '@salesforce/apex/NKS_NOMController.getEmployeeName';
 import getVeilederIdent from '@salesforce/apex/NKS_AktivitetsplanController.getOppfolgingsInfo';
-import getArbeidssoeker from '@salesforce/apex/NKS_ArbeidssoekerController.getArbeidssoeker';
-import getHistorikk from '@salesforce/apex/NKS_FullmaktController.getHistorikk';
 import getNavUnit from '@salesforce/apex/NKS_NavUnitSingleController.findUnit';
 import getNavLinks from '@salesforce/apex/NKS_NavUnitLinks.getNavLinks';
 import getKrrInformation from '@salesforce/apex/NKS_KrrInformationController.getKrrInformation';
+import { adaptBadgeResult } from 'c/nksBadgeDtoAdapter';
 
 const GENDER_ICONS = {
     Mann: 'MaleCircleFilled',
@@ -63,9 +62,8 @@ export default class NksPersonInformation extends NavigationMixin(LightningEleme
     shownBadge;
     wiredBadge;
     badges;
+    badgeSources = { person: [], fullmakt: [], arbeidssoeker: [] };
 
-    historikkWiredData;
-    arbeidssoekerPerioder;
     erNasjonalOppfolging = false;
     uuAlertText = '';
 
@@ -128,7 +126,7 @@ export default class NksPersonInformation extends NavigationMixin(LightningEleme
     }
 
     get isArbeidssoeker() {
-        return this.arbeidssoekerPerioder?.some((period) => period.avsluttet == null);
+        return this.badgeSources.arbeidssoeker.some((badge) => badge.name === 'arbeidssoeker');
     }
 
     get links() {
@@ -219,8 +217,6 @@ export default class NksPersonInformation extends NavigationMixin(LightningEleme
             }
 
             if (!oldPersonIdent && this.personIdentNotNull) {
-                this.refreshAllWiredData();
-                this.loadArbeidssoekerData();
                 this.loadNavUnitData();
                 this.getVeilederIdent();
                 this.getVeilederName();
@@ -229,17 +225,6 @@ export default class NksPersonInformation extends NavigationMixin(LightningEleme
         }
         if (error) {
             console.error(error);
-        }
-    }
-
-    async loadArbeidssoekerData() {
-        try {
-            const result = await getArbeidssoeker({ identnr: this.personIdent });
-            if (result) {
-                this.arbeidssoekerPerioder = JSON.parse(result);
-            }
-        } catch (error) {
-            console.error('Error loading arbeidssoeker data:', error);
         }
     }
 
@@ -275,101 +260,77 @@ export default class NksPersonInformation extends NavigationMixin(LightningEleme
         }
     }
 
-    @wire(getPersonBadgesAndInfo, {
-        field: '$personCrmField',
-        parentObject: '$objectApiName',
-        parentRecordId: '$recordId',
-        filterOpenSTO: true
-    })
-    wiredBadgeInfo(result) {
-        this._wiredBadgeResult = result;
-        this.wiredBadge = result;
+    @wire(getPersonBadges, { personId: '$personId' })
+    wiredPersonBadges(result) {
+        this.handleBadgeSource('person', result);
+    }
+
+    @wire(getFullmaktBadges, { personId: '$personId' })
+    wiredFullmaktBadges(result) {
+        this.handleBadgeSource('fullmakt', result);
+    }
+
+    @wire(getArbeidssoekerBadges, { personIdent: '$personIdent' })
+    wiredArbeidssoekerBadges(result) {
+        this.handleBadgeSource('arbeidssoeker', result);
+    }
+
+    handleBadgeSource(source, { data, error }) {
+        if (error) {
+            console.error(`Error loading ${source} badges:`, error);
+            this.badgeSources = { ...this.badgeSources, [source]: [] };
+        } else if (data !== undefined) {
+            try {
+                const result = adaptBadgeResult(source, data);
+                this.badgeSources = { ...this.badgeSources, [source]: result.badges };
+                if (result.errors.length) {
+                    console.error(`Error loading ${source} badges:`, result.errors);
+                }
+            } catch (adapterError) {
+                console.error(`Invalid ${source} badge response:`, adapterError);
+                this.badgeSources = { ...this.badgeSources, [source]: [] };
+            }
+        }
         this.setWiredBadge();
     }
 
     setWiredBadge() {
-        if (this.wiredBadge == null) return;
+        const personBadges = this.badgeSources.person;
+        const accessNames = ['isNavEmployee', 'isConfidential'];
+        this.personAccessBadges = personBadges.filter((badge) => accessNames.includes(badge.name));
+        this.isNavEmployee = this.personAccessBadges.some((badge) => badge.name === 'isNavEmployee');
+        this.isConfidential = this.personAccessBadges.some((badge) => badge.name === 'isConfidential');
 
-        const { data, error } = this.wiredBadge;
-        const { data: historikkData } = this.historikkWiredData || {};
-
-        if (data) {
-            let badges = [];
-            if (this.erNasjonalOppfolging) {
-                badges.push({
-                    name: 'NOE',
-                    label: 'NOE',
-                    styling: 'slds-theme_warning slds-m-left_x-small slds-m-vertical_xx-small pointer slds-badge',
-                    clickable: true,
-                    tabindex: '0',
-                    badgeContent: 'NOE',
-                    badgeContentType: 'NOE'
-                });
-            }
-            badges = [...badges, ...data.badges];
-
-            if (historikkData && historikkData.length > 0) {
-                badges.push({
-                    name: 'historicalGuardianship',
-                    label: 'Historiske fullmakter',
-                    styling: 'slds-theme_shade slds-m-left_x-small slds-m-vertical_xx-small pointer slds-badge',
-                    clickable: true,
-                    tabindex: '0',
-                    badgeContent: historikkData,
-                    badgeContentType: 'historicalPowerOfAttorney'
-                });
-            }
-            this.badges = badges;
-            this.dateOfDeath = data.dateOfDeath;
-            this.setUuAlertText();
-        }
-        if (error) {
-            console.error(error);
-        }
-    }
-
-    @wire(getPersonAccessBadges, {
-        field: '$personCrmField',
-        parentObject: '$objectApiName',
-        parentRecordId: '$recordId'
-    })
-    wiredPersonBadgeInfo(result) {
-        this._wiredPersonAccessBadgeResult = result;
-        this.wiredPersonAccessBadge = result;
-        try {
-            this.setWiredPersonAccessBadge();
-        } catch (error) {
-            console.error('There was problem to fetch data from wire-function: ' + error);
-        }
-    }
-
-    setWiredPersonAccessBadge() {
-        const { data, error } = this.wiredPersonAccessBadge;
-
-        if (data) {
-            this.isNavEmployee = data.some((element) => element.name === 'isNavEmployee');
-            this.isConfidential = data.some((element) => element.name === 'isConfidential');
-            this.personAccessBadges = data;
-            this.setUuAlertText();
-        } else if (error) {
-            console.error(error);
-        }
-    }
-
-    @wire(getHistorikk, {
-        recordId: '$recordId',
-        objectApiName: '$objectApiName'
-    })
-    wiredHistorikk(result) {
-        this._wiredHistorikkResult = result;
-        this.historikkWiredData = result;
-        const { data, error } = this.historikkWiredData;
-
-        this.setWiredBadge();
-
-        if (error) {
-            console.error(error);
-        }
+        const badges = [
+            ...(this.erNasjonalOppfolging
+                ? [
+                      {
+                          name: 'NOE',
+                          label: 'NOE',
+                          styling: 'slds-theme_warning slds-m-left_x-small slds-m-vertical_xx-small pointer slds-badge',
+                          clickable: true,
+                          tabindex: '0',
+                          badgeContent: 'NOE',
+                          badgeContentType: 'NOE'
+                      }
+                  ]
+                : []),
+            ...personBadges.filter((badge) => !accessNames.includes(badge.name)),
+            ...this.badgeSources.fullmakt
+        ];
+        const order = [
+            'securityMeasures',
+            'isDeceased',
+            'powerOfAttorney',
+            'guardianshipOrFuturePowerOfAttorney',
+            'spokenLanguageInterpreter',
+            'degreeOfHearingAndVisualImpairment',
+            'krr',
+            'historicalGuardianship'
+        ];
+        this.badges = badges.sort((left, right) => order.indexOf(left.name) - order.indexOf(right.name));
+        this.dateOfDeath = this.badges.find((badge) => badge.name === 'isDeceased')?.badgeContent?.[0]?.dateOfDeath;
+        this.setUuAlertText();
     }
 
     async getFormattedLink() {
@@ -395,20 +356,6 @@ export default class NksPersonInformation extends NavigationMixin(LightningEleme
         } catch (error) {
             console.error('Failed to format Nav link:', error);
             this.formattedUnitLink = 'https://www.nav.no'; // fallback safe link
-        }
-    }
-
-    // When the personIdent changes from null to a value, some wire adapters don't automatically re-execute with the new parameters.
-    async refreshAllWiredData() {
-        try {
-            const refreshPromises = [
-                this._wiredBadgeResult && refreshApex(this._wiredBadgeResult),
-                this._wiredPersonAccessBadgeResult && refreshApex(this._wiredPersonAccessBadgeResult),
-                this._wiredHistorikkResult && refreshApex(this._wiredHistorikkResult)
-            ];
-            await Promise.all(refreshPromises);
-        } catch (error) {
-            console.error('Error refreshing wire adapters:', error);
         }
     }
 
