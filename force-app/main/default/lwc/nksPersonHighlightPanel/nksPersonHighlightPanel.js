@@ -15,14 +15,15 @@ import WRITTEN_STANDARD_FIELD from '@salesforce/schema/Person__c.INT_KrrWrittenS
 import LEGAL_STATUS_FIELD from '@salesforce/schema/Person__c.INT_LegalStatus__c';
 import NAV_ICONS from '@salesforce/resourceUrl/NKS_navIcons';
 
-import getPersonBadgesAndInfo from '@salesforce/apex/NKS_PersonBadgesController.getPersonBadgesAndInfo';
-import getPersonAccessBadges from '@salesforce/apex/NKS_PersonAccessBadgesController.getPersonAccessBadges';
-import getHistorikk from '@salesforce/apex/NKS_FullmaktController.getHistorikk';
+import getPersonBadges from '@salesforce/apex/NKS_BadgesController.getPersonBadges';
+import getFullmaktBadges from '@salesforce/apex/NKS_BadgesController.getFullmaktBadges';
+import getArbeidssoekerBadges from '@salesforce/apex/NKS_BadgesController.getArbeidssoekerBadges';
+import getCaseBadges from '@salesforce/apex/NKS_BadgesController.getCaseBadges';
 import getRelatedRecord from '@salesforce/apex/NksRecordInfoController.getRelatedRecord';
 import getVeilederName from '@salesforce/apex/NKS_NOMController.getEmployeeName';
 import getVeilederIdent from '@salesforce/apex/NKS_AktivitetsplanController.getOppfolgingsInfo';
-import getArbeidssoeker from '@salesforce/apex/NKS_ArbeidssoekerController.getArbeidssoeker';
 import getKrrInformation from '@salesforce/apex/NKS_KrrInformationController.getKrrInformation';
+import { adaptBadgeResult } from 'c/nksBadgeDtoAdapter';
 
 const PERSON_FIELDS = [
     PERSON_FIRST_NAME,
@@ -44,16 +45,13 @@ export default class NksPersonHighlightPanel extends LightningElement {
     @api relationshipField;
 
     @track loadingStates = {
-        getPersonBadgesAndInfo: true,
-        getPersonAccessBadges: true,
-        getHistorikk: true,
+        getPersonBadges: true,
+        getFullmaktBadges: true,
         getRecordPerson: true
     };
 
     shownBadge;
     personId;
-    wiredBadge;
-    historikkWiredData;
     actorId;
     veilederName;
     veilederIdent;
@@ -63,13 +61,13 @@ export default class NksPersonHighlightPanel extends LightningElement {
     badges;
     dateOfDeath;
     badgeContent;
-    arbeidssoekerPerioder;
     errorMessageList = {};
     errorMessages;
     erNasjonalOppfolging = false;
     oppfolgingAndMeldekortData = {};
     personDetails;
     uuAlertText = '';
+    badgeSources = { person: [], fullmakt: [], arbeidssoeker: [], case: [] };
 
     connectedCallback() {
         // Listen for global uncaught errors in case component crashes during lifecycle to try to find out why header sometimes does not render
@@ -117,108 +115,111 @@ export default class NksPersonHighlightPanel extends LightningElement {
         }
     }
 
-    @wire(getPersonBadgesAndInfo, {
-        field: '$relationshipField',
-        parentObject: '$objectApiName',
-        parentRecordId: '$recordId',
-        filterOpenSTO: true
-    })
-    wiredBadgeInfo(value) {
-        this.wiredBadge = value;
-        const { data, error } = value;
-        this.loadingStates.getPersonBadgesAndInfo = !(error || data);
+    @wire(getPersonBadges, { personId: '$personId' })
+    wiredPersonBadges(result) {
+        if (this.handleBadgeSource('person', result)) {
+            this.loadingStates.getPersonBadges = false;
+        }
+    }
+
+    @wire(getFullmaktBadges, { personId: '$personId' })
+    wiredFullmaktBadges(result) {
+        if (this.handleBadgeSource('fullmakt', result)) {
+            this.loadingStates.getFullmaktBadges = false;
+        }
+    }
+
+    @wire(getArbeidssoekerBadges, { personIdent: '$personIdent' })
+    wiredArbeidssoekerBadges(result) {
+        this.handleBadgeSource('arbeidssoeker', result);
+    }
+
+    @wire(getCaseBadges, { caseId: '$caseId' })
+    wiredCaseBadges(result) {
+        this.handleBadgeSource('case', result);
+    }
+
+    get caseId() {
+        return this.objectApiName === 'Case' ? this.recordId : undefined;
+    }
+
+    handleBadgeSource(source, { data, error }) {
+        const complete = Boolean(error) || data !== undefined;
+        if (!complete) {
+            return false;
+        }
+        if (error) {
+            this.badgeSources = { ...this.badgeSources, [source]: [] };
+            this.addErrorMessage(`badge_${source}`, error);
+            console.error(`Error loading ${source} badges:`, error);
+        } else if (data !== undefined) {
+            try {
+                const result = adaptBadgeResult(source, data);
+                this.badgeSources = { ...this.badgeSources, [source]: result.badges };
+                if (result.errors.length) {
+                    this.addErrorMessage(`badge_${source}`, result.errors);
+                }
+            } catch (adapterError) {
+                this.badgeSources = { ...this.badgeSources, [source]: [] };
+                this.addErrorMessage(`badge_${source}`, adapterError.message);
+                console.error(`Invalid ${source} badge response:`, adapterError);
+            }
+        }
         this.setWiredBadge();
+        return true;
     }
 
     setWiredBadge() {
-        if (this.wiredBadge == null || this.historikkWiredData == null) return;
-        const { data, error } = this.wiredBadge;
-        const { data: historikkData } = this.historikkWiredData;
+        const personBadges = this.badgeSources.person;
+        const accessNames = ['isNavEmployee', 'isConfidential'];
+        this.personAccessBadges = personBadges.filter((badge) => accessNames.includes(badge.name));
+        this.isNavEmployee = this.personAccessBadges.some((badge) => badge.name === 'isNavEmployee');
+        this.isConfidential = this.personAccessBadges.some((badge) => badge.name === 'isConfidential');
 
-        if (data) {
-            let badges = [];
-            if (this.erNasjonalOppfolging) {
-                badges.push({
-                    name: 'NOE',
-                    label: 'NOE',
-                    styling: 'slds-theme_warning slds-m-left_x-small slds-m-vertical_xx-small pointer slds-badge',
-                    clickable: true,
-                    tabindex: '0',
-                    badgeContent: 'NOE',
-                    badgeContentType: 'NOE'
-                });
-            }
-            badges = [...badges, ...data.badges];
-
-            if (this.isArbeidssoeker) {
-                badges.push({
-                    name: 'arbeidssoeker',
-                    label: 'Arbeidssøker',
-                    styling: 'slds-theme_warning slds-m-left_x-small slds-badge',
-                    clickable: false
-                });
-            }
-
-            if (historikkData && historikkData.length > 0) {
-                badges.push({
-                    name: 'historicalGuardianship',
-                    label: 'Historiske fullmakter',
-                    styling: 'slds-theme_shade slds-m-left_x-small slds-m-vertical_xx-small pointer slds-badge',
-                    clickable: true,
-                    tabindex: '0',
-                    badgeContent: historikkData,
-                    badgeContentType: 'HistoricalPowerOfAttorney'
-                });
-            }
-
-            this.badges = badges;
-
-            // this.entitlements = data.entitlements;
-            if (data.errors && data.errors.length > 0) {
-                this.addErrorMessage('setWiredBadge', data.errors);
-            }
-            this.dateOfDeath = data.dateOfDeath;
-            this.setUuAlertText();
-        }
-        if (error) {
-            if (!error.body?.message?.includes('List has no rows')) {
-                this.addErrorMessage('setWiredBadge', error);
-            }
-            console.error(error);
-        }
-    }
-
-    @wire(getPersonAccessBadges, {
-        field: '$relationshipField',
-        parentObject: '$objectApiName',
-        parentRecordId: '$recordId'
-    })
-    wiredPersonBadgeInfo(value) {
-        this.wiredPersonAccessBadge = value;
-        try {
-            this.setWiredPersonAccessBadge();
-        } catch (error) {
-            console.error('There was problem to fetch data from wire-function: ' + error);
-        } finally {
-            this.loadingStates.getPersonAccessBadges = false;
-        }
-    }
-
-    @wire(getHistorikk, {
-        recordId: '$recordId',
-        objectApiName: '$objectApiName'
-    })
-    wiredHistorikk(value) {
-        this.historikkWiredData = value;
-        const { data, error } = this.historikkWiredData;
-        // data is null if there is no historic data
-        this.loadingStates.getHistorikk = !(error || data || data === null);
-        if (data) {
-            this.setWiredBadge();
-        } else if (error) {
-            this.addErrorMessage('getHistorikk', error);
-            console.error(error);
-        }
+        const badges = [
+            ...(this.erNasjonalOppfolging
+                ? [
+                      {
+                          name: 'NOE',
+                          label: 'NOE',
+                          styling: 'slds-theme_warning slds-m-left_x-small slds-m-vertical_xx-small pointer slds-badge',
+                          clickable: true,
+                          tabindex: '0',
+                          badgeContent: 'NOE',
+                          badgeContentType: 'NOE'
+                      }
+                  ]
+                : []),
+            ...personBadges.filter((badge) => !accessNames.includes(badge.name)),
+            ...this.badgeSources.fullmakt,
+            ...this.badgeSources.case,
+            ...(this.isArbeidssoeker
+                ? [
+                      {
+                          name: 'arbeidssoeker',
+                          label: 'Arbeidssøker',
+                          styling: 'slds-theme_warning slds-m-left_x-small slds-badge',
+                          clickable: false
+                      }
+                  ]
+                : [])
+        ];
+        const order = [
+            'NOE',
+            'securityMeasures',
+            'isDeceased',
+            'powerOfAttorney',
+            'guardianshipOrFuturePowerOfAttorney',
+            'spokenLanguageInterpreter',
+            'degreeOfHearingAndVisualImpairment',
+            'krr',
+            'openSTO',
+            'arbeidssoeker',
+            'historicalGuardianship'
+        ];
+        this.badges = badges.sort((left, right) => order.indexOf(left.name) - order.indexOf(right.name));
+        this.dateOfDeath = this.badges.find((badge) => badge.name === 'isDeceased')?.badgeContent?.[0]?.dateOfDeath;
+        this.setUuAlertText();
     }
 
     @wire(getRecord, {
@@ -283,18 +284,6 @@ export default class NksPersonHighlightPanel extends LightningElement {
         }
     }
 
-    @wire(getArbeidssoeker, { identnr: '$personIdent' })
-    wiredArbeidssoeker({ data, error }) {
-        if (data) {
-            this.arbeidssoekerPerioder = JSON.parse(data);
-            this.setWiredBadge();
-        }
-        if (error) {
-            this.addErrorMessage('getArbeidssoeker', error);
-            console.error(error);
-        }
-    }
-
     // Override field value with fresh data from KRR and keep the field value as fallback if KRR call fails
     async loadKrrData() {
         try {
@@ -304,22 +293,6 @@ export default class NksPersonHighlightPanel extends LightningElement {
             }
         } catch (error) {
             console.error('Error loading KRR data:', error);
-        }
-    }
-
-    setWiredPersonAccessBadge() {
-        const { data, error } = this.wiredPersonAccessBadge;
-
-        if (data) {
-            this.isNavEmployee = data.some((element) => element.name === 'isNavEmployee');
-            this.isConfidential = data.some((element) => element.name === 'isConfidential');
-            this.personAccessBadges = data;
-            this.setUuAlertText();
-        } else if (error) {
-            if (!error.body?.message?.includes('List has no rows')) {
-                this.addErrorMessage('setWiredPersonAccessBadge', error);
-            }
-            console.error(error);
         }
     }
 
@@ -482,7 +455,7 @@ export default class NksPersonHighlightPanel extends LightningElement {
     }
 
     get isArbeidssoeker() {
-        return this.arbeidssoekerPerioder?.some((period) => period.avsluttet == null);
+        return this.badgeSources.arbeidssoeker.some((badge) => badge.name === 'arbeidssoeker');
     }
 
     get warningIconSrc() {

@@ -1,6 +1,4 @@
 public with sharing class NKS_FullmaktController {
-    private static LoggerUtility logger = new LoggerUtility('Fullmakt');
-
     private static Map<String, Set<String>> fullmaktThemesByGroups = new Map<String, Set<String>>{
         'Arbeid' => new Set<String>{
             'AAP',
@@ -23,406 +21,243 @@ public with sharing class NKS_FullmaktController {
         'Øvrig' => new Set<String>{ 'AGR', 'ERS', 'FEI', 'GEN', 'MED', 'RPO', 'SAK', 'SER', 'UFM', 'TRY' }
     };
 
-    @AuraEnabled(cacheable=true)
-    public static List<FullmaktsgiverHistorikk> getHistorikk(Id recordId, String objectApiName) {
-        String personIdent = fetchPersonIdent(recordId, objectApiName);
-        if (personIdent == null) {
-            return null;
+    public static Fullmakter getAllFullmakter(String personIdent) {
+        HttpResponse response = FullmaktService.getAllFullmakter(personIdent);
+        if (response.getStatusCode() != 200) {
+            throw new FullmaktException('Fullmakt-API: HTTP ' + response.getStatusCode());
         }
-
-        try {
-            HttpResponse resp = FullmaktService.getFullmaktsgiverHistorikk(personIdent);
-            if (resp.getStatusCode() == 200) {
-                List<HistorikkWrapper> historikkData = (List<HistorikkWrapper>) JSON.deserialize(
-                    resp.getBody(),
-                    List<HistorikkWrapper>.class
-                );
-                return processHistorikkData(historikkData);
-            } else {
-                logError(resp, 'Error retrieving FullmaktsgiverHistorikk');
-                throw new FullmaktException();
-            }
-        } catch (Exception e) {
-            logError('Exception occurred while retrieving FullmaktsgiverHistorikk: ' + e.getMessage());
-            throw new FullmaktException(e.getMessage());
+        List<Fullmakt> fullmakter = (List<Fullmakt>) JSON.deserialize(response.getBody(), List<Fullmakt>.class);
+        if (fullmakter == null) {
+            throw new FullmaktException('Ugyldig fullmaktssvar');
         }
-    }
-
-    @TestVisible
-    private static List<FullmaktsgiverHistorikk> processHistorikkData(List<HistorikkWrapper> historikkData) {
-        if (historikkData == null || historikkData.isEmpty()) {
-            return null;
-        }
-
-        Set<Omraade> omraader = extractOmraaderFromOmraadeList(historikkData);
-        Map<String, String> omraadeNameByOmraadeTema = getOmraadeNamesFromCommonCodes(omraader);
-
-        List<FullmaktsgiverHistorikk> historikkList = new List<FullmaktsgiverHistorikk>();
-        for (HistorikkWrapper historikkResponse : historikkData) {
-            HistorikkEndringer sisteEndring = historikkResponse.sisteEndring;
-            if (
-                sisteEndring != null &&
-                (sisteEndring.opphoert == true ||
-                (sisteEndring.gyldigFraOgMed != null &&
-                Date.valueOf(sisteEndring.gyldigTilOgMed) < Date.today()))
-            ) {
-                historikkList.add(new FullmaktsgiverHistorikk(sisteEndring, omraadeNameByOmraadeTema));
-                if (historikkList.size() == 3) {
-                    // Only show last 3 changes to historical power of attorney
-                    break;
-                }
-            }
-        }
-        return historikkList;
-    }
-
-    @AuraEnabled(cacheable=true)
-    public static List<Fullmaktsgiver> getFullmaktsgiver(Id recordId, String objectApiName) {
-        String personIdent = fetchPersonIdent(recordId, objectApiName);
-        if (personIdent == null) {
-            return null;
-        }
-
-        try {
-            HttpResponse resp = FullmaktService.getFullmaktsgiver(personIdent);
-            if (resp.getStatusCode() == 200) {
-                List<FullmaktsgiverWrapper> fullmaktsgiverData = (List<FullmaktsgiverWrapper>) JSON.deserialize(
-                    resp.getBody(),
-                    List<FullmaktsgiverWrapper>.class
-                );
-                return processFullmaktsgiverData(fullmaktsgiverData);
-            } else {
-                logError(resp, 'Error retrieving Fullmaktsgiver');
-                throw new FullmaktException();
-            }
-        } catch (Exception e) {
-            logError('Exception occurred while retrieving Fullmaktsgiver: ' + e.getMessage());
-            throw new FullmaktException(e.getMessage());
-        }
-    }
-
-    @TestVisible
-    private static List<Fullmaktsgiver> processFullmaktsgiverData(List<FullmaktsgiverWrapper> fullmaktsgiverData) {
-        if (fullmaktsgiverData == null || fullmaktsgiverData.isEmpty()) {
-            return null;
-        }
-
-        Set<Omraade> omraader = extractOmraaderFromOmraadeList(fullmaktsgiverData);
-        Map<String, String> omraadeNameByOmraadeTema = getOmraadeNamesFromCommonCodes(omraader);
-
-        List<Fullmaktsgiver> fmList = new List<Fullmaktsgiver>();
-        for (FullmaktsgiverWrapper fmResponse : fullmaktsgiverData) {
-            fmList.add(new Fullmaktsgiver(fmResponse, omraadeNameByOmraadeTema));
-        }
-        return fmList;
-    }
-
-    private static Set<Omraade> extractOmraaderFromOmraadeList(List<Object> dataList) {
-        Set<Omraade> omraader = new Set<Omraade>();
-
-        for (Object data : dataList) {
-            List<Omraade> omraadeList;
-
-            if (data instanceof HistorikkWrapper) {
-                HistorikkEndringer sisteEndring = ((HistorikkWrapper) data).sisteEndring;
-                omraadeList = sisteEndring != null ? sisteEndring.omraade : null;
-            } else if (data instanceof FullmaktsgiverWrapper) {
-                omraadeList = ((FullmaktsgiverWrapper) data).omraade;
-            } else {
+        Set<String> themes = new Set<String>();
+        Set<String> idents = new Set<String>();
+        List<Fullmakt> readableFullmakter = new List<Fullmakt>();
+        for (Fullmakt fullmakt : fullmakter) {
+            if (fullmakt.leserettigheter.isEmpty()) {
                 continue;
             }
-
-            if (omraadeList != null) {
-                omraader.addAll(omraadeList);
+            readableFullmakter.add(fullmakt);
+            themes.addAll(fullmakt.leserettigheter);
+            idents.add(fullmakt.fullmektig);
+        }
+        Map<String, String> themeNames = themeNames(themes);
+        Map<String, String> names = NKS_PersonNameUtility.getNames(idents);
+        readableFullmakter.sort(new LatestChangeComparator());
+        Fullmakter result = new Fullmakter();
+        for (Fullmakt fullmakt : readableFullmakter) {
+            Endring latestOpphoer = fullmakt.latestOpphoerChange();
+            FullmaktVisning item = new FullmaktVisning(
+                fullmakt,
+                names.get(fullmakt.fullmektig),
+                latestOpphoer == null ? null : latestOpphoer.hendelse,
+                themeNames
+            );
+            if (item.opphoert) {
+                result.history.add(item);
+            } else if (fullmakt.gyldigFraOgMed <= Date.today()) {
+                result.active.add(item);
             }
         }
-        return omraader;
+        return result;
     }
 
-    private static Map<String, String> getOmraadeNamesFromCommonCodes(Set<Omraade> omdList) {
-        if (omdList.isEmpty()) {
-            return new Map<String, String>();
+    private static Map<String, String> themeNames(Set<String> themes) {
+        Map<String, String> names = new Map<String, String>();
+        if (!themes.isEmpty()) {
+            for (Common_Code__c code : [
+                SELECT Name, CRM_Code__c
+                FROM Common_Code__c
+                WHERE CRM_Code_Set__c = 'Tema' AND CRM_Code__c IN :themes
+            ]) {
+                names.put(code.CRM_Code__c, code.Name);
+            }
         }
-        Set<String> omraadeTemaer = new Set<String>();
-        for (Omraade omd : omdList) {
-            omraadeTemaer.add(omd.tema);
-        }
-
-        List<Common_Code__c> omdNames = [
-            SELECT Name, CRM_Code__c
-            FROM Common_Code__c
-            WHERE CRM_Code__c IN :omraadeTemaer AND CRM_Code_Set__c = 'Tema'
-        ];
-
-        Map<String, String> omraadeNameByOmraadeTema = new Map<String, String>();
-        for (Common_Code__c oCode : omdNames) {
-            omraadeNameByOmraadeTema.put(oCode.CRM_Code__c, oCode.Name);
-        }
-        return omraadeNameByOmraadeTema;
-    }
-
-    private static List<Omraade> setFullmaktOmraadeList(
-        List<Omraade> omraader,
-        Map<String, String> omraadeNameByOmraadeTema
-    ) {
-        if (omraader == null || omraader.isEmpty()) {
-            return new List<Omraade>();
-        }
-        List<Omraade> omraaderWithHandlinger = new List<Omraade>();
-        for (Omraade omraade : omraader) {
-            Omraade omd = new Omraade();
-            String omraadeName = omraadeNameByOmraadeTema.get(omraade.tema);
-            omd.tema = omraadeName != null ? omraadeName : omraade.tema;
-            omd.temaKode = omraade.tema;
-            omd.handling = omraade.handling;
-            omraaderWithHandlinger.add(omd);
-        }
-        return omraaderWithHandlinger;
-    }
-
-    @TestVisible
-    private static String fetchPersonIdent(Id recordId, String objectApiName) {
-        Id personId = getPersonId(recordId, objectApiName);
-        if (personId == null || !hasReadAccess(personId)) {
-            return null;
-        }
-        return [SELECT Name FROM Person__c WHERE Id = :personId].Name;
-    }
-
-    private static Id getPersonId(Id recordId, String objectApiName) {
-        if (objectApiName == 'Case') {
-            return [SELECT Account.CRM_Person__c FROM Case WHERE Id = :recordId].Account.CRM_Person__c;
-        } else if (objectApiName == 'Account') {
-            return [SELECT CRM_Person__c FROM Account WHERE Id = :recordId].CRM_Person__c;
-        } else if (objectApiName == 'Person__c') {
-            return recordId;
-        } else if (objectApiName == 'MessagingSession') {
-            return [
-                SELECT MessagingEndUser.Account.CRM_Person__c
-                FROM MessagingSession
-                WHERE Id = :recordId
-            ].MessagingEndUser.Account.CRM_Person__c;
-        }
-        return null;
-    }
-
-    private static Boolean hasReadAccess(Id personId) {
-        Id userId = UserInfo.getUserId();
-        return [SELECT RecordId, HasReadAccess FROM UserRecordAccess WHERE UserId = :userId AND RecordId = :personId]
-        .HasReadAccess;
-    }
-
-    private static String getGyldigFraOgMed(HistorikkEndringer fmResp) {
-        return fmResp.gyldigFraOgMed == null ? null : formatDate(fmResp.gyldigFraOgMed);
-    }
-
-    private static String getGyldigTilOgMed(HistorikkEndringer fmResp) {
-        return fmResp.gyldigTilOgMed == null ? null : formatDate(fmResp.gyldigTilOgMed);
+        return names;
     }
 
     private static String formatDate(Date d) {
         return d == null ? null : DateTime.newInstance(d, Time.newInstance(0, 0, 0, 0)).format('dd.MM.yyyy');
     }
 
-    private static void logError(HttpResponse resp, String message) {
-        logger.error(
-            message +
-                '\n ' +
-                'Status code: ' +
-                resp.getStatusCode() +
-                '\n' +
-                'Status: ' +
-                resp.getStatus() +
-                '\n' +
-                'Body: ' +
-                resp.getBody(),
-            null,
-            CRM_ApplicationDomain.Domain.NKS
-        );
-        logger.publish();
-    }
-
-    @TestVisible
-    private static void logError(String message) {
-        logger.error(message + '\n ', null, CRM_ApplicationDomain.Domain.NKS);
-        logger.publish();
-    }
-
-    @TestVisible
-    private static List<OmraadeGroup> getFormattedOmraadeList(List<Omraade> omraader) {
+    private static List<OmraadeGroup> getFormattedOmraadeList(List<String> themes, Map<String, String> themeNames) {
         List<OmraadeGroup> formattedList = new List<OmraadeGroup>();
-        if (omraader != null) {
-            Set<String> allThemes = new Set<String>();
-            Map<String, Omraade> omraadeMap = new Map<String, Omraade>();
-            for (Omraade omder : omraader) {
-                allThemes.add(omder.temaKode);
-                omraadeMap.put(omder.temaKode, omder);
-            }
-            for (String themeGroup : fullmaktThemesByGroups.keySet()) {
-                Set<String> themesInThemeGroup = fullmaktThemesByGroups.get(themeGroup);
-                List<String> tempList;
-                // Helse is a special case where we never want to say "Gjelder alle ytelser"
-                if (themeGroup != 'Helse' && allThemes.containsAll(themesInThemeGroup)) {
-                    tempList = new List<String>{ 'Gjelder alle ytelser' };
-                } else {
-                    tempList = new List<String>();
-                    for (String th : allThemes) {
-                        if (themesInThemeGroup.contains(th)) {
-                            tempList.add(omraadeMap.get(th).tema);
-                        }
+        Set<String> allThemes = new Set<String>(themes);
+        Set<String> ungroupedThemes = new Set<String>(themes);
+        List<String> groups = new List<String>(fullmaktThemesByGroups.keySet());
+        groups.sort();
+        for (String themeGroup : groups) {
+            Set<String> themesInThemeGroup = fullmaktThemesByGroups.get(themeGroup);
+            List<String> labels = new List<String>();
+            if (themeGroup != 'Helse' && allThemes.containsAll(themesInThemeGroup)) {
+                labels.add('Gjelder alle ytelser');
+            } else {
+                for (String theme : allThemes) {
+                    if (themesInThemeGroup.contains(theme)) {
+                        labels.add(themeNames.containsKey(theme) ? themeNames.get(theme) : theme);
                     }
                 }
-                if (!tempList.isEmpty()) {
-                    formattedList.add(new OmraadeGroup(themeGroup, tempList));
-                }
             }
+            labels.sort();
+            if (!labels.isEmpty()) {
+                formattedList.add(new OmraadeGroup(themeGroup, labels));
+            }
+            ungroupedThemes.removeAll(themesInThemeGroup);
+        }
+        if (!ungroupedThemes.isEmpty()) {
+            List<String> labels = new List<String>();
+            for (String theme : ungroupedThemes) {
+                labels.add(themeNames.containsKey(theme) ? themeNames.get(theme) : theme);
+            }
+            labels.sort();
+            formattedList.add(new OmraadeGroup('Andre områder', labels));
         }
         return formattedList;
     }
 
-    //
-    // WRAPPERS
-    //
-    public class HistorikkWrapper {
+    public class Fullmakter {
+        public List<FullmaktVisning> active = new List<FullmaktVisning>();
+        public List<FullmaktVisning> history = new List<FullmaktVisning>();
+    }
+
+    public virtual class FullmaktRettigheter {
+        public Date gyldigFraOgMed;
+        public Date gyldigTilOgMed;
+        public List<String> leserettigheter;
+        public List<String> skriverettigheter;
+    }
+
+    public class Fullmakt extends FullmaktRettigheter {
         public String fullmaktId;
-        public List<HistorikkEndringer> fullmaktEndringsloggDetails;
-        public HistorikkEndringer sisteEndring {
-            get {
-                if (!fullmaktEndringsloggDetails.isEmpty()) {
-                    return fullmaktEndringsloggDetails[0];
-                }
+        public String fullmaktsgiver;
+        public String fullmektig;
+        public List<Endring> endringslogg;
+
+        private Endring latestChange() {
+            return latestChange(false);
+        }
+
+        private Endring latestOpphoerChange() {
+            return latestChange(true);
+        }
+
+        private Endring latestChange(Boolean opphoerOnly) {
+            Endring latest;
+            if (endringslogg == null) {
                 return null;
             }
+            for (Endring change : endringslogg) {
+                if (
+                    opphoerOnly &&
+                    change.hendelse != 'OPPHOER_AV_BRUKER' &&
+                    change.hendelse != 'OPPHOER_AV_NAV'
+                ) {
+                    continue;
+                }
+                if (
+                    latest == null ||
+                    change.registrert > latest.registrert ||
+                    (change.registrert == latest.registrert &&
+                    change.endringId > latest.endringId)
+                ) {
+                    latest = change;
+                }
+            }
+            return latest;
         }
     }
 
-    public class HistorikkEndringer {
-        public String fullmaktsgiver;
-        public String fullmektig;
-        public List<Omraade> omraade;
-        public Date gyldigFraOgMed;
-        public Date gyldigTilOgMed;
-        public String fullmaktsgiverNavn;
-        public String fullmektigsNavn;
-        public Boolean opphoert;
+    public class Endring extends FullmaktRettigheter {
+        public Long endringId;
+        public Datetime registrert;
+        public String registrertAv;
         public String kilde;
-        public String kommentar;
+        public String hendelse;
     }
 
-    public class FullmaktsgiverHistorikk {
+    private class LatestChangeComparator implements Comparator<Fullmakt> {
+        public Integer compare(Fullmakt left, Fullmakt right) {
+            Endring leftChange = left.latestChange();
+            Endring rightChange = right.latestChange();
+            Datetime leftDate = leftChange == null ? null : leftChange.registrert;
+            Datetime rightDate = rightChange == null ? null : rightChange.registrert;
+            if (leftDate == rightDate) {
+                return 0;
+            }
+            return leftDate == null || (rightDate != null && leftDate < rightDate) ? 1 : -1;
+        }
+    }
+
+    public class FullmaktVisning {
+        private String opphoerHendelse;
+
         @AuraEnabled
         public String fullmektig;
         @AuraEnabled
-        public List<Omraade> omraader;
+        public String navn;
         @AuraEnabled
-        public List<OmraadeGroup> formattedOmraadeListByThemeGroup {
+        public String fullmektigLabel {
             get {
-                return getFormattedOmraadeList(omraader);
+                return String.isNotBlank(navn) ? navn + ' - ' + fullmektig : fullmektig;
             }
         }
         @AuraEnabled
-        public String gyldigFraOgMed;
-        @AuraEnabled
-        public String gyldigTilOgMed;
-        @AuraEnabled
-        public String periode {
-            get {
-                if (gyldigFraOgMed != null && gyldigTilOgMed != null)
-                    return gyldigFraOgMed + '-' + gyldigTilOgMed;
-                if (gyldigFraOgMed != null)
-                    return gyldigFraOgMed + '- Tidsubegrenset';
-                return '';
-            }
-        }
-        @AuraEnabled
-        public String fullmektigsNavn;
-        @AuraEnabled
-        public Boolean opphoert;
-        @AuraEnabled
-        public String status {
-            get {
-                return opphoert ? 'Avsluttet' : 'Utløpt';
-            }
-        }
-
-        public FullmaktsgiverHistorikk(HistorikkEndringer sisteEndring, Map<String, String> omraadeNameByOmraadeTema) {
-            this.fullmektig = sisteEndring.fullmektig;
-            this.omraader = setFullmaktOmraadeList(sisteEndring.omraade, omraadeNameByOmraadeTema);
-            this.gyldigFraOgMed = getGyldigFraOgMed(sisteEndring);
-            this.gyldigTilOgMed = getGyldigTilOgMed(sisteEndring);
-            this.fullmektigsNavn = sisteEndring.fullmektigsNavn;
-            this.opphoert = sisteEndring.opphoert;
-        }
-    }
-
-    public class FullmaktsgiverWrapper {
-        public String fullmaktsgiver;
-        public String fullmektig;
-        public List<Omraade> omraade;
-        public Date gyldigFraOgMed;
-        public Date gyldigTilOgMed;
-        public String fullmaktsgiverNavn;
-        public String fullmektigsNavn;
-        public String opphoert;
-        public String status;
-        public String kilde;
-    }
-
-    public virtual class Fullmaktsgiver {
-        @AuraEnabled
-        public String motpartsRolle;
-        @AuraEnabled
-        public String motpartsPersonident;
-        @AuraEnabled
-        public String motpartsNavn;
-        @AuraEnabled
-        public List<Omraade> omraader;
-        @AuraEnabled
-        public List<OmraadeGroup> formattedOmraadeListByThemeGroup {
-            get {
-                return getFormattedOmraadeList(omraader);
-            }
-        }
+        public List<OmraadeGroup> omraader;
         @AuraEnabled
         public Date gyldigFraOgMed;
         @AuraEnabled
         public Date gyldigTilOgMed;
         @AuraEnabled
         public String id;
-
-        public Fullmaktsgiver() {
+        @AuraEnabled
+        public Boolean opphoert;
+        @AuraEnabled
+        public String periode {
+            get {
+                if (gyldigFraOgMed != null && gyldigTilOgMed != null)
+                    return formatDate(gyldigFraOgMed) + '-' + formatDate(gyldigTilOgMed);
+                if (gyldigFraOgMed != null)
+                    return formatDate(gyldigFraOgMed) + '- Tidsubegrenset';
+                return '';
+            }
+        }
+        @AuraEnabled
+        public String status {
+            get {
+                if (opphoerHendelse == 'OPPHOER_AV_BRUKER')
+                    return 'Avsluttet';
+                if (opphoerHendelse == 'OPPHOER_AV_NAV')
+                    return 'Utløpt';
+                return 'Aktiv';
+            }
         }
 
-        public Fullmaktsgiver(FullmaktsgiverWrapper fmGiverWrapper, Map<String, String> omraadeNameByOmraadeTema) {
-            this.motpartsPersonident = fmGiverWrapper.fullmektig;
-            this.motpartsNavn = fmGiverWrapper.fullmektigsNavn;
-            this.motpartsRolle = 'Fullmektig';
-            this.omraader = setFullmaktOmraadeList(fmGiverWrapper.omraade, omraadeNameByOmraadeTema);
-            this.gyldigFraOgMed = fmGiverWrapper.gyldigFraOgMed;
-            this.gyldigTilOgMed = fmGiverWrapper.gyldigTilOgMed;
+        public FullmaktVisning(
+            Fullmakt fullmakt,
+            String name,
+            String latestOpphoerEvent,
+            Map<String, String> omraadeNameByOmraadeTema
+        ) {
+            this.id = fullmakt.fullmaktId;
+            this.fullmektig = fullmakt.fullmektig;
+            this.navn = name;
+            this.omraader = getFormattedOmraadeList(fullmakt.leserettigheter, omraadeNameByOmraadeTema);
+            this.gyldigFraOgMed = fullmakt.gyldigFraOgMed;
+            this.gyldigTilOgMed = fullmakt.gyldigTilOgMed;
+            this.opphoerHendelse = latestOpphoerEvent;
+            this.opphoert = latestOpphoerEvent == 'OPPHOER_AV_BRUKER' || latestOpphoerEvent == 'OPPHOER_AV_NAV';
         }
-    }
-
-    public class Omraade {
-        public String tema;
-        public String temaKode;
-        public List<String> handling;
     }
 
     public class OmraadeGroup {
         @AuraEnabled
         public String themeGroup;
-        public List<String> temaKoder;
         @AuraEnabled
-        public String temaString {
-            get {
-                return String.join(temaKoder, ', ').removeEnd(', ');
-            }
-        }
+        public String temaString;
 
-        public OmraadeGroup(String themeGroup, List<String> temaKoder) {
+        public OmraadeGroup(String themeGroup, List<String> labels) {
             this.themeGroup = themeGroup;
-            this.temaKoder = temaKoder;
+            this.temaString = String.join(labels, ', ');
         }
     }
 
