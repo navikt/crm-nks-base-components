@@ -127,6 +127,8 @@ Vises bare på Case-recordsider. `NKS_StoBadgeService` finner aktuelle henvendel
 -   Brukeren må ha minst én matchende tema-skill og alle spesielle skills som routingen krever for kanal/skjerming. Bare aktive, gyldige skills tas med.
 -   Saken må være åpen, ha `STO_Category__c` satt og ikke ha status `In progress`, `On Hold` eller `Reserved`.
 
+Oppslag av routing og skills kjøres i systemmodus, mens oppslag av `Case` og `Thread__c` fortsatt kjøres i brukermodus. Badgen viser derfor bare tråder fra saker som brukeren har tilgang til.
+
 Tilhørende `Thread__c`-poster grupperes på tema (`STO_Category__c`). Antallet tråder brukes i badgeetiketten, og detaljvisningen gir tilgang til trådene.
 
 ### Arbeidssøker
