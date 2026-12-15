@@ -212,13 +212,11 @@ private class NKS_BadgesControllerTest {
         Test.stopTest();
     }
 
-    @IsTest
-    static void userModeDeniesUnprivilegedQueriesAndApiCalls() {
-        Id personId = person().Id;
-        User restricted = new User(
+    private static User minimumAccessUser(String usernamePrefix) {
+        return new User(
             ProfileId = [SELECT Id FROM Profile WHERE Name = 'Minimum Access - Salesforce' LIMIT 1]
             .Id,
-            Username = 'badge-test-' + UserInfo.getOrganizationId() + '@example.com',
+            Username = usernamePrefix + UserInfo.getOrganizationId() + '@example.com',
             Email = 'badge-test@example.com',
             LastName = 'Badge Test',
             Alias = 'badge',
@@ -227,6 +225,12 @@ private class NKS_BadgesControllerTest {
             EmailEncodingKey = 'UTF-8',
             LanguageLocaleKey = 'en_US'
         );
+    }
+
+    @IsTest
+    static void userModeDeniesUnprivilegedQueriesAndApiCalls() {
+        Id personId = person().Id;
+        User restricted = minimumAccessUser('badge-test-');
         Test.startTest();
         System.runAs(restricted) {
             NKS_PersonBadgeResult personResult = NKS_BadgesController.getPersonBadges(personId);
@@ -395,6 +399,28 @@ private class NKS_BadgesControllerTest {
         Test.stopTest();
         Assert.areEqual(1, result.errors.size());
         Assert.isFalse(result.isRegistered);
+    }
+
+    @IsTest
+    static void routingLookupsWorkWithoutRoutingObjectAccess() {
+        Id accountId = person().CRM_Account__c;
+        Id routingId = Id.valueOf(PendingServiceRouting.SObjectType.getDescribe().getKeyPrefix() + '000000000001');
+        User restricted = minimumAccessUser('sto-routing-test-');
+        NKS_StoBadgeService.RoutingSelector routing = new NKS_StoBadgeService.RoutingSelector();
+
+        System.runAs(restricted) {
+            Assert.isFalse(
+                PendingServiceRouting.SObjectType.getDescribe().isAccessible() &&
+                ServiceResourceSkill.SObjectType.getDescribe().isAccessible() &&
+                SkillRequirement.SObjectType.getDescribe().isAccessible(),
+                'The test user must lack read access to at least one routing object'
+            );
+            Test.startTest();
+            Assert.isTrue(routing.findPendingRoutings(accountId).isEmpty());
+            Assert.isTrue(routing.findCurrentUserSkills(new Set<String>{ 'STO' }).isEmpty());
+            Assert.isTrue(routing.findSkillRequirements(new Set<Id>{ routingId }).isEmpty());
+            Test.stopTest();
+        }
     }
 
     @IsTest

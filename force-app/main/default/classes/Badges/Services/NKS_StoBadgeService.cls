@@ -113,7 +113,7 @@ public with sharing class NKS_StoBadgeService {
                     AND (EffectiveEndDate = NULL
                     OR EffectiveEndDate >= TODAY)
                     AND ServiceResource.IsActive = TRUE
-                WITH USER_MODE
+                WITH SYSTEM_MODE
             ];
         }
 
@@ -122,7 +122,7 @@ public with sharing class NKS_StoBadgeService {
                 SELECT RelatedRecordId, SkillId, Skill.DeveloperName
                 FROM SkillRequirement
                 WHERE RelatedRecordId IN :pendingRoutingIds
-                WITH USER_MODE
+                WITH SYSTEM_MODE
             ];
         }
 
@@ -135,7 +135,7 @@ public with sharing class NKS_StoBadgeService {
                     AND ServiceChannel.DeveloperName = 'Skriv_til_oss'
                     AND IsReadyForRouting = TRUE
                     AND IsPushed = FALSE
-                WITH USER_MODE
+                WITH SYSTEM_MODE
             ];
         }
     }
