@@ -4,7 +4,7 @@ Headeren håndteres av [nksPersonHighlightPanel](../nksPersonHighlightPanel/nksP
 
 1. [nksPersonHighlightPanelTop](../nksPersonHighlightPanelTop/nksPersonHighlightPanelTop.js): navn, fødselsnummer, kjønnsikon, alder, statsborgerskap, sivilstand, bostatus, målform, Nav-enhet og oppfølgende veileder. Badgene vises ved siden av denne delen.
 2. [nksPersonHighlightPanelMid](../nksPersonHighlightPanelMid/nksPersonHighlightPanelMid.js): lenker til Aktivitetsplan og Meldekort.
-3. [nksPersonHighlightPanelBot](../nksPersonHighlightPanelBot/nksPersonHighlightPanelBot.js): lenker til fagsystemer. Tilgjengelige lenker avhenger blant annet av persondata, brukerens skills og om brukeren er i fagsone.
+3. [nksPersonHighlightPanelBot](../nksPersonHighlightPanelBot/nksPersonHighlightPanelBot.js): lenker til fagsystemer vises bare i fagsone. Hvilke lenker som vises, avhenger blant annet av persondata og brukerens skills.
 
 Bostatus vises for verdiene `Bosatt`, `Ikke Bosatt` og `Utflyttet`. Målform vises som Bokmål eller Nynorsk. Feltet `INT_KrrWrittenStandard__c` brukes som utgangspunkt, og oppdateres i visningen dersom `NKS_KrrInformationController.getKrrInformation` returnerer språk.
 
@@ -16,14 +16,14 @@ Hvis fullt navn mangler, vises «Skjermet person». Badger, lenker til Aktivitet
 
 [NKS_BadgesController](../../classes/Badges/Controllers/NKS_BadgesController.cls) tilbyr fire separate datakilder:
 
-| Metode                                | Innhold                                                                  | Implementasjon                                                                                                                                                             |
-| ------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `getPersonBadges(personId)`           | Sikkerhetstiltak, dødsfall, vergemål, tolk, syn/hørsel, KRR og skjerming | [NKS_BadgeService.loadPerson](../../classes/Badges/Services/NKS_BadgeService.cls)                                                                                          |
-| `getFullmaktBadges(personId)`         | Aktive og historiske fullmakter                                          | [NKS_BadgeService.loadFullmakt](../../classes/Badges/Services/NKS_BadgeService.cls) og [NKS_FullmaktBadgeSource](../../classes/Badges/Sources/NKS_FullmaktBadgeSource.cls) |
-| `getArbeidssoekerBadges(personIdent)` | Arbeidssøkerstatus                                                       | [NKS_BadgeService.loadArbeidssoeker](../../classes/Badges/Services/NKS_BadgeService.cls)                                                                                   |
-| `getCaseBadges(caseId)`               | Åpne STO-er                                                              | [NKS_StoBadgeService](../../classes/Badges/Services/NKS_StoBadgeService.cls)                                                                                               |
+| Metode                                | Innhold                                                                  | Implementasjon                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `getPersonBadges(personId)`           | Sikkerhetstiltak, dødsfall, vergemål, tolk, syn/hørsel, KRR og skjerming | [NKS_BadgeService.loadPerson](../../classes/Badges/Services/NKS_BadgeService.cls)        |
+| `getFullmaktBadges(personId)`         | Aktive og historiske fullmakter                                          | [NKS_BadgeService.loadFullmakt](../../classes/Badges/Services/NKS_BadgeService.cls)      |
+| `getArbeidssoekerBadges(personIdent)` | Arbeidssøkerstatus                                                       | [NKS_BadgeService.loadArbeidssoeker](../../classes/Badges/Services/NKS_BadgeService.cls) |
+| `getCaseBadges(caseId)`               | Åpne STO-er                                                              | [NKS_StoBadgeService.load](../../classes/Badges/Services/NKS_StoBadgeService.cls)        |
 
-[nksBadgeDtoAdapter](../nksBadgeDtoAdapter/nksBadgeDtoAdapter.js) gjør resultatene om til badger. Headeren setter dem sammen og legger til NOE-badgen. Detaljer for klikkbare badger vises av [nksPersonHighlightPanelBadgeContent](../nksPersonHighlightPanelBadgeContent/nksPersonHighlightPanelBadgeContent.js).
+[nksBadgeDtoAdapter](../nksBadgeDtoAdapter/nksBadgeDtoAdapter.js) gjør resultatene om til badger. Headeren setter dem sammen og legger til NOE-badgen ved nasjonal oppfølging. Detaljer for klikkbare badger vises av [nksPersonHighlightPanelBadgeContent](../nksPersonHighlightPanelBadgeContent/nksPersonHighlightPanelBadgeContent.js).
 
 Feil fra datakildene vises i headerens feilpanel. Tilgjengelige badger fra andre kilder kan fortsatt vises.
 
@@ -53,23 +53,22 @@ Vises når `Person__c.INT_IsDeceased__c = true`. Detaljvisningen bruker dødsdat
 
 ### Fullmakt
 
-Viser fullmakter der personen er fullmaktsgiver. Fullmaktens områder og handlinger avgjør hva fullmektigen kan gjøre.
+Viser aktive fullmakter der personen er fullmaktsgiver.
 
-Data hentes av `NKS_FullmaktController.getAllFullmakter` via `FullmaktService.getAllFullmakter`, ikke fra `INT_PowerOfAttorney__c`. Resultatet deles i `active` og `history`.
+`NKS_BadgeService.loadFullmakt` slår opp personidenten og sender den til [NKS_FullmaktController.getAllFullmakter](../../classes/NKS_FullmaktController.cls). Ett kall til `FullmaktService.getAllFullmakter` gir både aktive og historiske fullmakter (`active` og `history`).
 
-For å vises må fullmakten:
+Bare fullmakter med minst ett tema i `leserettigheter` tas med, også i historikken. For å vises som aktiv må fullmakten:
 
 -   ha `gyldigFraOgMed` satt til i dag eller tidligere
 -   ikke ha en hendelse av typen `OPPHOER_AV_NAV` eller `OPPHOER_AV_BRUKER`
--   ha minst ett tema i `leserettigheter`
 
-Områdene i visningen hentes fra temakodene i `leserettigheter`. Den nyeste OPPHOER-hendelsen bestemmer historisk status: `OPPHOER_AV_NAV` gir «Utløpt», og `OPPHOER_AV_BRUKER` gir «Avsluttet». Sluttdato overstyrer ikke status.
+Sluttdatoen vises i perioden, men avgjør ikke om fullmakten er aktiv eller historisk.
 
-Temanavn slås opp i `Common_Code__c` med `CRM_Code_Set__c = 'Tema'`, og områdene grupperes ved hjelp av modellene i [NKS_FullmaktController](../../classes/NKS_FullmaktController.cls).
+Områdene i begge detaljvisningene grupperes ut fra temakodene i `leserettigheter`. Temanavn slås opp i `Common_Code__c` med `CRM_Code_Set__c = 'Tema'`; hvis et navn mangler, vises temakoden. Fullmektigens navn og personident vises sammen når navnet finnes, ellers vises bare personidenten.
 
 ### Vergemål og fremtidsfullmakt
 
-Vises som «Vergemål» når `INT_GuardianshipOrFuturePowerOfAttorney__c` inneholder data. Detaljvisningen viser type, verge/fullmektig, embete, eventuell gyldighetsperiode og tjenesteområder for Nav.
+Vises som «Vergemål» når `INT_GuardianshipOrFuturePowerOfAttorney__c` ikke er tomt. Badgen er bare klikkbar når feltet gir minst én detaljpost. Detaljvisningen viser type, verge/fullmektig, embete, eventuell gyldighetsperiode og tjenesteområder for Nav.
 
 Identitet og tjenesteområder ligger under `vergeEllerFullmektig`. Navn forsøkes først hentet fra tilknyttede kontodata; navnet i JSON brukes hvis oppslaget ikke gir navn.
 
@@ -138,10 +137,10 @@ Vises når `NKS_arbeidssokerregisteretService.getArbeidssoekerperiode` returnere
 
 ## Historiske fullmakter
 
-Historiske fullmakter vises som en klikkbar badge sammen med de andre badgene, ikke som en egen mappe.
+Badgen «Historiske fullmakter» vises sammen med de andre badgene når `history` inneholder minst én fullmakt.
 
-Data hentes av `NKS_FullmaktBadgeSource.history` via `FullmaktService.getFullmaktsgiverHistorikk`. For hver fullmakt vurderes første element i `fullmaktEndringsloggDetails`. Elementet tas med hvis `opphoert = true` eller `gyldigTilOgMed` er før i dag. Behandlingen stopper etter tre treff i API-responsens rekkefølge.
+Den nyeste opphørshendelsen i `endringslogg` bestemmer statusen: `OPPHOER_AV_NAV` gir «Utløpt», og `OPPHOER_AV_BRUKER` gir «Avsluttet». Ved likt registreringstidspunkt brukes opphørshendelsen med høyest `endringId`.
 
-Detaljene viser fullmektigens navn, periode, status («Avsluttet» eller «Utløpt») og grupperte områder. Visningen håndteres av [historicalPowerOfAttorney.html](../nksPersonHighlightPanelBadgeContent/historicalPowerOfAttorney.html).
+Historikken sorteres etter registreringstidspunktet til den siste endringen, ikke nødvendigvis opphørshendelsen, med nyeste først. `NKS_BadgeService.loadFullmakt` tar med opptil tre fullmakter fra den sorterte historikken.
 
-Aktive og historiske fullmakter hentes altså gjennom `FullmaktService`; headerkoden gjør ikke et direkte PDL-kall med et historisk-flagg.
+Detaljene viser fullmektig, periode, status og grupperte områder. Visningen håndteres av [historicalPowerOfAttorney.html](../nksPersonHighlightPanelBadgeContent/historicalPowerOfAttorney.html).
